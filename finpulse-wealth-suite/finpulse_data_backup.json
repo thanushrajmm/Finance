@@ -1,0 +1,102 @@
+{
+  "appName": "FinPulse Personal Wealth Suite",
+  "exportedAt": "2026-11-19T17:35:19.780Z",
+  "salaryIncome": 45900,
+  "goldRate22K": 7450,
+  "goldRate24K": 7950,
+  "bankAccounts": [],
+  "creditCards": [],
+  "goldInHand": [],
+  "goldInBankLoans": [],
+  "budgetItems": [
+    {
+      "id": "b-1",
+      "category": "Home",
+      "amount": 20000,
+      "type": "Fixed Need",
+      "isFixed": true
+    },
+    {
+      "id": "b-2",
+      "category": "Rent",
+      "amount": 8500,
+      "type": "Fixed Need",
+      "isFixed": true
+    },
+    {
+      "id": "b-3",
+      "category": "Bike EMI",
+      "amount": 3300,
+      "type": "EMI / Loan",
+      "isFixed": true
+    },
+    {
+      "id": "b-4",
+      "category": "Watch EMI",
+      "amount": 1500,
+      "type": "EMI / Loan",
+      "isFixed": true
+    },
+    {
+      "id": "b-5",
+      "category": "Mobile & WiFi",
+      "amount": 1500,
+      "type": "Utility",
+      "isFixed": true
+    },
+    {
+      "id": "b-6",
+      "category": "Petrol & Travel",
+      "amount": 1000,
+      "type": "Transport",
+      "isFixed": true
+    },
+    {
+      "id": "b-7",
+      "category": "Food & Dining",
+      "amount": 0,
+      "type": "Living",
+      "isFixed": false
+    },
+    {
+      "id": "b-8",
+      "category": "Clothing & Lifestyle",
+      "amount": 0,
+      "type": "Living",
+      "isFixed": false
+    },
+    {
+      "id": "b-9",
+      "category": "Unexpected / Emergency",
+      "amount": 0,
+      "type": "Contingency",
+      "isFixed": false
+    },
+    {
+      "id": "b-10",
+      "category": "Miscellaneous",
+      "amount": 1000,
+      "type": "Living",
+      "isFixed": false
+    },
+    {
+      "id": "b-11",
+      "category": "Electricity Bill",
+      "amount": 1000,
+      "type": "Utility (Bi-monthly)",
+      "isFixed": true,
+      "cycleNote": "Every 2 Months (Last: Nov 2026, Next: Jan 2027)"
+    }
+  ],
+  "transactions": [],
+  "investments": [],
+  "epf": {
+    "currentBalance": 0,
+    "monthlyEmployeeContribution": 0,
+    "monthlyEmployerContribution": 0,
+    "annualInterestRate": 8.25,
+    "uan": "",
+    "serviceYears": 0
+  },
+  "goals": []
+}
