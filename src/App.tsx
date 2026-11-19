@@ -34,8 +34,7 @@ import {
   BarChart3,
   RefreshCw,
   MapPin,
-  Menu,
-  Package
+  Menu
 } from 'lucide-react';
 
 // --- DEFAULT USER FINANCIAL PROFILE ---
@@ -169,7 +168,6 @@ export default function App() {
   const [targetAccountForBalance, setTargetAccountForBalance] = useState(null);
   const [isTxModalOpen, setIsTxModalOpen] = useState(false);
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
-  const [isZipping, setIsZipping] = useState(false);
 
   // Sync with LocalStorage
   useEffect(() => { localStorage.setItem('fp_salary_val', salaryIncome.toString()); }, [salaryIncome]);
@@ -193,176 +191,6 @@ export default function App() {
   const formatMoney = (val) => {
     const n = Math.round(Number(val) || 0);
     return `${currencySymbol}${n.toLocaleString('en-IN')}`;
-  };
-
-  const handleExportProjectZip = async () => {
-    setIsZipping(true);
-    try {
-      if (!window.JSZip) {
-        await new Promise((resolve, reject) => {
-          const script = document.createElement('script');
-          script.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
-          script.onload = resolve;
-          script.onerror = reject;
-          document.head.appendChild(script);
-        });
-      }
-
-      const zip = new window.JSZip();
-      const folder = zip.folder('finpulse-wealth-suite');
-
-      folder.file('package.json', JSON.stringify({
-        name: 'finpulse-wealth-suite',
-        private: true,
-        version: '1.0.0',
-        type: 'module',
-        scripts: {
-          dev: 'vite',
-          build: 'vite build',
-          preview: 'vite preview'
-        },
-        dependencies: {
-          'lucide-react': '^0.460.0',
-          react: '^18.3.1',
-          'react-dom': '^18.3.1'
-        },
-        devDependencies: {
-          '@tailwindcss/vite': '^4.0.0',
-          '@types/react': '^18.3.12',
-          '@types/react-dom': '^18.3.1',
-          '@vitejs/plugin-react': '^4.3.4',
-          tailwindcss: '^4.0.0',
-          typescript: '^5.6.2',
-          vite: '^6.0.1'
-        }
-      }, null, 2));
-
-      folder.file('vite.config.ts', `import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react';
-import tailwindcss from '@tailwindcss/vite';
-
-export default defineConfig({
-  plugins: [react(), tailwindcss()],
-  build: {
-    outDir: 'dist',
-    sourcemap: false
-  }
-});
-`);
-
-      folder.file('netlify.toml', `[build]
-  command = "npm run build"
-  publish = "dist"
-
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
-`);
-
-      folder.file('tsconfig.json', JSON.stringify({
-        compilerOptions: {
-          target: 'ES2020',
-          useDefineForClassFields: true,
-          lib: ['ES2020', 'DOM', 'DOM.Iterable'],
-          module: 'ESNext',
-          skipLibCheck: true,
-          moduleResolution: 'bundler',
-          allowImportingTsExtensions: true,
-          isolatedModules: true,
-          moduleDetection: 'force',
-          noEmit: true,
-          jsx: 'react-jsx',
-          strict: false,
-          noUnusedLocals: false,
-          noUnusedParameters: false
-        },
-        include: ['src']
-      }, null, 2));
-
-      folder.file('index.html', `<!doctype html>
-<html lang="en" class="dark">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>FinPulse — Personal Wealth & Finance Suite</title>
-  </head>
-  <body class="bg-[#090A0F] text-[#F3F4F6] antialiased selection:bg-indigo-500/30">
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
-</html>
-`);
-
-      folder.file('README.md', `# FinPulse — Personal Wealth & Finance Suite
-
-## Quick Start (Local Development)
-1. \`npm install\`
-2. \`npm run dev\`
-
-## Deploy to Netlify via GitHub
-1. Push this repository to GitHub (copy your full \`src/App.tsx\` artifact into \`src/App.tsx\`).
-2. Import the repository in Netlify.
-3. Build command: \`npm run build\` | Publish directory: \`dist\`.
-`);
-
-      folder.file('finpulse_data_backup.json', JSON.stringify({
-        appName: 'FinPulse Personal Wealth Suite',
-        exportedAt: new Date().toISOString(),
-        salaryIncome,
-        goldRate22K,
-        goldRate24K,
-        bankAccounts,
-        creditCards,
-        goldInHand,
-        goldInBankLoans,
-        budgetItems,
-        transactions,
-        investments,
-        epf,
-        goals
-      }, null, 2));
-
-      const src = folder.folder('src');
-      src.file('main.tsx', `import React from 'react';
-import ReactDOM from 'react-dom/client';
-import App from './App';
-import './index.css';
-
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
-`);
-
-      src.file('index.css', `@import "tailwindcss";
-
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.animate-fade-in {
-  animation: fadeIn 0.25s ease-out forwards;
-}
-`);
-
-      const blob = await zip.generateAsync({ type: 'blob' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `finpulse-wealth-suite_${new Date().toISOString().slice(0, 10)}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('Downloaded finpulse-wealth-suite.zip!');
-    } catch (err) {
-      showToast('Failed to generate ZIP archive', 'error');
-    } finally {
-      setIsZipping(false);
-    }
   };
 
   // Live Aggregate Calculations
@@ -560,19 +388,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 
         <div className={`p-4 border-t space-y-2.5 ${isDarkMode ? 'border-[#1E2230]' : 'border-slate-200'}`}>
           <button
-            onClick={handleExportProjectZip}
-            disabled={isZipping}
-            className={`w-full flex items-center justify-center gap-2 py-2 text-[11px] rounded-xl border font-semibold transition cursor-pointer ${
-              isDarkMode
-                ? 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:bg-amber-500/25'
-                : 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
-            }`}
-          >
-            <Package className="w-3.5 h-3.5 text-amber-400" />
-            <span>{isZipping ? 'Bundling .ZIP...' : 'Export Project .ZIP'}</span>
-          </button>
-
-          <button
             onClick={() => setIsSyncModalOpen(true)}
             className={`w-full flex items-center justify-center gap-2 py-2 text-[11px] rounded-xl border font-semibold transition cursor-pointer ${
               isDarkMode
@@ -655,19 +470,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={handleExportProjectZip}
-              disabled={isZipping}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                isDarkMode
-                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                  : 'border-amber-300 bg-amber-50 text-amber-800'
-              }`}
-            >
-              <Package className="w-3.5 h-3.5 text-amber-400" />
-              <span className="hidden sm:inline">{isZipping ? 'Zipping...' : 'Export Project .ZIP'}</span>
-            </button>
-
             <button
               onClick={() => setIsSyncModalOpen(true)}
               className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border transition ${
@@ -928,8 +730,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             epf,
             goals
           }}
-          onExportZip={handleExportProjectZip}
-          isZipping={isZipping}
           onClose={() => setIsSyncModalOpen(false)}
           onRestore={importedData => {
             if (importedData.salaryIncome !== undefined) setSalaryIncome(Number(importedData.salaryIncome));
@@ -5311,7 +5111,7 @@ function EditInvModal({ inv, onClose, onSave }) {
   );
 }
 
-function SyncBackupModal({ dataSnapshot, onExportZip, isZipping, onClose, onRestore, showToast }) {
+function SyncBackupModal({ dataSnapshot, onClose, onRestore, showToast }) {
   const [tab, setTab] = useState('export');
   const [pastedJson, setPastedJson] = useState('');
   const fileInputRef = useRef(null);
@@ -5385,8 +5185,8 @@ function SyncBackupModal({ dataSnapshot, onExportZip, isZipping, onClose, onRest
               <ArrowRightLeft className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white">Device Sync, JSON Backup & GitHub .ZIP</h3>
-              <p className="text-[11px] text-slate-400">Sync data across devices or download full Vite repo ZIP</p>
+              <h3 className="text-base font-bold text-white">Device Sync & JSON Backup</h3>
+              <p className="text-[11px] text-slate-400">Sync all data between your Mobile and PC seamlessly</p>
             </div>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-white transition">
@@ -5402,7 +5202,7 @@ function SyncBackupModal({ dataSnapshot, onExportZip, isZipping, onClose, onRest
             }`}
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export Data & Project ZIP</span>
+            <span>Export Data (PC &rarr; Mobile)</span>
           </button>
           <button
             onClick={() => setTab('import')}
@@ -5433,19 +5233,6 @@ function SyncBackupModal({ dataSnapshot, onExportZip, isZipping, onClose, onRest
                 <span>Copy JSON to Clipboard</span>
               </button>
             </div>
-
-            {onExportZip && (
-              <div className="pt-3 border-t border-white/10">
-                <button
-                  onClick={onExportZip}
-                  disabled={isZipping}
-                  className="w-full flex items-center justify-center gap-2 py-3 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-xl text-xs font-bold transition cursor-pointer"
-                >
-                  <Package className="w-4 h-4 text-amber-400" />
-                  <span>{isZipping ? 'Generating Repository ZIP...' : 'Download GitHub / Netlify Project .ZIP'}</span>
-                </button>
-              </div>
-            )}
           </div>
         )}
 
