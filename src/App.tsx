@@ -288,7 +288,7 @@ export default function App() {
 
   const navItems = [
     { id: 'networth', label: 'Net Worth & Analytics', icon: Activity },
-    { id: 'projections', label: 'MoM Savings & Wealth Forecast', icon: TrendingUp },
+    { id: 'projections', label: 'Wealth Forecast', icon: TrendingUp },
     { id: 'budget', label: 'Monthly Budget & Salary', icon: Wallet },
     { id: 'expenses', label: 'Expenses & Pie Chart', icon: PieChartIcon },
     { id: 'goals', label: 'Milestone Life Goals', icon: Target },
@@ -1973,7 +1973,9 @@ function ExpensesPieChartModule({
   const [selectedMonth, setSelectedMonth] = useState('2026-11');
   const [viewMode, setViewMode] = useState('calendar');
   const [selectedDay, setSelectedDay] = useState(null);
+  const [hoveredBar, setHoveredBar] = useState(null);
   const [editingTx, setEditingTx] = useState(null);
+  const [selectedCategoryModal, setSelectedCategoryModal] = useState(null);
 
   const handleSaveEditedTx = (oldTx, updatedTx) => {
     setTransactions(prev => prev.map(t => (t.id === updatedTx.id ? updatedTx : t)));
@@ -2015,34 +2017,50 @@ function ExpensesPieChartModule({
     return transactions.filter(t => (t.date || '').startsWith(selectedMonth));
   }, [transactions, selectedMonth]);
 
+  const monthExpenses = useMemo(() => {
+    return monthTransactions.filter(t => t.type === 'expense');
+  }, [monthTransactions]);
+
   const pieData = useMemo(() => {
     const map = {};
+    const countMap = {};
     let total = 0;
-    monthTransactions.forEach(t => {
-      if (t.type === 'expense') {
-        const amt = Number(t.amount || 0);
-        map[t.category] = (map[t.category] || 0) + amt;
-        total += amt;
-      }
+    monthExpenses.forEach(t => {
+      const amt = Number(t.amount || 0);
+      map[t.category] = (map[t.category] || 0) + amt;
+      countMap[t.category] = (countMap[t.category] || 0) + 1;
+      total += amt;
     });
 
     const colors = ['#6366F1', '#EC4899', '#F59E0B', '#10B981', '#3B82F6', '#8B5CF6', '#14B8A6', '#F97316'];
     let colorIdx = 0;
 
-    return Object.entries(map).map(([cat, amt]) => {
-      const isUnwanted = transactions.some(t => t.category === cat && t.flag === 'Unwanted / Impulse');
-      const percentage = total > 0 ? Math.round((amt / total) * 100) : 0;
-      return {
-        category: cat,
-        amount: amt,
-        percentage,
-        isUnwanted,
-        color: isUnwanted ? '#EF4444' : colors[colorIdx++ % colors.length]
-      };
-    });
-  }, [monthTransactions, transactions]);
+    return Object.entries(map)
+      .map(([cat, amt]) => {
+        const isUnwanted = monthExpenses.some(t => t.category === cat && t.flag === 'Unwanted / Impulse');
+        const budgetCap = budgetItems.find(b => b.category === cat)?.amount || 0;
+        const percentage = total > 0 ? Math.round((amt / total) * 100) : 0;
+        return {
+          category: cat,
+          amount: amt,
+          count: countMap[cat] || 0,
+          budgetCap,
+          percentage,
+          isUnwanted,
+          color: isUnwanted ? '#EF4444' : colors[colorIdx++ % colors.length]
+        };
+      })
+      .sort((a, b) => b.amount - a.amount);
+  }, [monthExpenses, budgetItems]);
 
   const totalMonthExpense = pieData.reduce((sum, p) => sum + p.amount, 0);
+  const essentialSpend = monthExpenses
+    .filter(t => t.flag !== 'Unwanted / Impulse')
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+  const impulseSpend = monthExpenses
+    .filter(t => t.flag === 'Unwanted / Impulse')
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+  const topCategory = pieData[0] || null;
 
   const [yearStr, monthStr] = selectedMonth.split('-');
   const year = parseInt(yearStr, 10);
@@ -2052,23 +2070,64 @@ function ExpensesPieChartModule({
 
   const calendarDays = [];
   for (let i = 0; i < firstDayOfWeek; i++) calendarDays.push(null);
+  const dailyBars = [];
+
   for (let d = 1; d <= daysInMonth; d++) {
     const dayStr = `${selectedMonth}-${String(d).padStart(2, '0')}`;
-    const dayTxs = monthTransactions.filter(t => t.date === dayStr && t.type === 'expense');
+    const dayTxs = monthExpenses.filter(t => t.date === dayStr);
     const totalDaySpend = dayTxs.reduce((sum, t) => sum + Number(t.amount || 0), 0);
     const hasUnwanted = dayTxs.some(t => t.flag === 'Unwanted / Impulse');
-    calendarDays.push({
+    const cellObj = {
       dayNumber: d,
       dateStr: dayStr,
       totalSpend: totalDaySpend,
       count: dayTxs.length,
       hasUnwanted,
       txs: dayTxs
-    });
+    };
+    calendarDays.push(cellObj);
+    dailyBars.push(cellObj);
   }
+
+  const maxDailySpend = Math.max(...dailyBars.map(d => d.totalSpend), 1);
+
+  const foodMealSplit = useMemo(() => {
+    const meals = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
+    const foodTxs = monthExpenses.filter(t => (t.category || '').toLowerCase().includes('food'));
+    const totalFood = foodTxs.reduce((s, t) => s + Number(t.amount || 0), 0);
+    const breakdown = meals.map(m => {
+      const matching = foodTxs.filter(t => (t.mealType || 'Lunch') === m);
+      const amt = matching.reduce((s, t) => s + Number(t.amount || 0), 0);
+      return {
+        meal: m,
+        amount: amt,
+        count: matching.length,
+        pct: totalFood > 0 ? Math.round((amt / totalFood) * 100) : 0
+      };
+    });
+    const topMeal = [...breakdown].sort((a, b) => b.amount - a.amount)[0];
+    return { totalFood, breakdown, topMeal: topMeal && topMeal.amount > 0 ? topMeal : null };
+  }, [monthExpenses]);
+
+  const selectedCategoryData = useMemo(() => {
+    if (!selectedCategoryModal) return null;
+    const catMeta = pieData.find(p => p.category === selectedCategoryModal) || {
+      category: selectedCategoryModal,
+      amount: 0,
+      count: 0,
+      budgetCap: 0,
+      percentage: 0,
+      color: '#6366F1'
+    };
+    const txs = monthExpenses
+      .filter(t => t.category === selectedCategoryModal)
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    return { ...catMeta, txs };
+  }, [selectedCategoryModal, pieData, monthExpenses]);
 
   return (
     <div className="space-y-8 animate-fade-in">
+      {/* Top Filter & View Switcher */}
       <div className={`p-6 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${cardBg}`}>
         <div className="flex items-center gap-3">
           <input
@@ -2078,7 +2137,7 @@ function ExpensesPieChartModule({
             className="bg-black/40 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white font-bold focus:outline-none focus:border-indigo-500"
           />
           <span className={`text-xs ${subText}`}>
-            Total Spent in {selectedMonth}: <strong className="font-semibold">{formatMoney(totalMonthExpense)}</strong>
+            {monthExpenses.length} expense(s) logged in <strong className="text-white">{selectedMonth}</strong>
           </span>
         </div>
 
@@ -2110,11 +2169,223 @@ function ExpensesPieChartModule({
         </div>
       </div>
 
+      {/* 4 Visual Summary Metric Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="p-5 rounded-2xl bg-indigo-950/20 border border-indigo-500/30 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Total Month Outflow</span>
+          <span className="text-2xl font-black text-indigo-300 block">{formatMoney(totalMonthExpense)}</span>
+          <span className="text-[11px] opacity-80 block">
+            Avg {formatMoney(Math.round(totalMonthExpense / Math.max(daysInMonth, 1)))} / day
+          </span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-emerald-950/20 border border-emerald-500/30 space-y-1">
+          <span className="text-[10px] uppercase font-mono block text-emerald-300">Essential Needs Spend</span>
+          <span className="text-2xl font-black text-emerald-400 block">{formatMoney(essentialSpend)}</span>
+          <span className="text-[11px] opacity-80 block">
+            {totalMonthExpense > 0 ? Math.round((essentialSpend / totalMonthExpense) * 100) : 0}% of total spend
+          </span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-rose-950/20 border border-rose-500/30 space-y-1">
+          <span className="text-[10px] uppercase font-mono block text-rose-300">🚨 Impulse / Unwanted</span>
+          <span className="text-2xl font-black text-rose-400 block">{formatMoney(impulseSpend)}</span>
+          <span className="text-[11px] opacity-80 block">
+            {totalMonthExpense > 0 ? Math.round((impulseSpend / totalMonthExpense) * 100) : 0}% discretionary burn
+          </span>
+        </div>
+
+        <div
+          onClick={() => topCategory && setSelectedCategoryModal(topCategory.category)}
+          className={`p-5 rounded-2xl bg-amber-950/20 border border-amber-500/30 space-y-1 ${
+            topCategory ? 'cursor-pointer hover:bg-amber-950/35 transition' : ''
+          }`}
+        >
+          <span className="text-[10px] uppercase font-mono block text-amber-300">Highest Spend Category</span>
+          <span className="text-xl font-black text-amber-400 block truncate">
+            {topCategory ? topCategory.category : 'None'}
+          </span>
+          <span className="text-[11px] opacity-80 block">
+            {topCategory ? `${formatMoney(topCategory.amount)} (${topCategory.percentage}%) • Click to inspect` : 'No data yet'}
+          </span>
+        </div>
+      </div>
+
+      {/* Daily Spending Velocity Bar Chart */}
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-4 ${cardBg}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h4 className="text-sm font-bold">Daily Outflow Velocity ({selectedMonth})</h4>
+            <p className={`text-xs ${subText}`}>Amount shown inside bars &bull; Hover any bar to view the day's splitup</p>
+          </div>
+          <div className="flex items-center gap-4 text-[11px]">
+            <span className="flex items-center gap-1.5 text-indigo-300">
+              <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500"></span> Normal Spend
+            </span>
+            <span className="flex items-center gap-1.5 text-rose-400">
+              <span className="w-2.5 h-2.5 rounded-sm bg-rose-500"></span> Contains Impulse Spend
+            </span>
+          </div>
+        </div>
+
+        <div className="relative pt-2">
+          {hoveredBar && (
+            <div
+              style={{
+                left: `clamp(0px, calc(${((hoveredBar.idx + 0.5) / Math.max(dailyBars.length, 1)) * 100}% - 120px), calc(100% - 240px))`
+              }}
+              className="absolute bottom-full mb-2 z-50 w-60 p-3 rounded-2xl bg-slate-950/95 border border-indigo-500/50 text-xs shadow-2xl backdrop-blur-xl pointer-events-none space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
+                <span className="font-mono font-bold text-indigo-300 text-[11px]">{hoveredBar.dateStr}</span>
+                <span className="font-extrabold text-white text-xs">{formatMoney(hoveredBar.totalSpend)}</span>
+              </div>
+              {hoveredBar.txs && hoveredBar.txs.length > 0 ? (
+                <div className="space-y-1 max-h-36 overflow-hidden">
+                  {hoveredBar.txs.map((item, i) => (
+                    <div key={item.id || i} className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-slate-200 truncate">
+                        {item.title}
+                        {item.mealType ? ` (${item.mealType})` : ''}
+                      </span>
+                      <span
+                        className={`font-mono font-bold shrink-0 ${
+                          item.flag === 'Unwanted / Impulse' ? 'text-rose-400' : 'text-emerald-400'
+                        }`}
+                      >
+                        {formatMoney(item.amount)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-[10px] text-slate-400 block">No expenses logged</span>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-stretch gap-3">
+            {/* Left Y-Axis */}
+            <div className="h-44 flex flex-col justify-between text-right pr-2 border-r border-white/10 text-[10px] font-mono text-slate-400 select-none shrink-0">
+              <span>{formatMoney(maxDailySpend)}</span>
+              <span>{formatMoney(Math.round(maxDailySpend / 2))}</span>
+              <span>₹0</span>
+            </div>
+
+            {/* Bars Area */}
+            <div className="flex-1 flex flex-col overflow-x-auto">
+              <div
+                onMouseLeave={() => setHoveredBar(null)}
+                className="h-44 min-w-[540px] flex items-end gap-1 pt-2 px-1 border-b border-white/10 relative"
+              >
+                {dailyBars.map((bar, idx) => {
+                  const heightPct =
+                    bar.totalSpend > 0 ? Math.max(18, Math.round((bar.totalSpend / maxDailySpend) * 100)) : 3;
+                  const isSel = selectedDay?.dateStr === bar.dateStr;
+                  const isHov = hoveredBar?.dateStr === bar.dateStr;
+                  const compactAmt =
+                    bar.totalSpend >= 1000
+                      ? `₹${(bar.totalSpend / 1000).toFixed(bar.totalSpend % 1000 === 0 ? 0 : 1)}k`
+                      : `₹${bar.totalSpend}`;
+                  return (
+                    <div
+                      key={bar.dateStr}
+                      onMouseEnter={() => setHoveredBar({ ...bar, idx })}
+                      onClick={() => setSelectedDay(bar)}
+                      className="flex-1 h-full flex flex-col justify-end items-center group cursor-pointer relative"
+                    >
+                      <div
+                        style={{ height: `${heightPct}%` }}
+                        className={`w-full rounded-t-md transition-all duration-200 flex items-center justify-center overflow-hidden px-0.5 ${
+                          bar.totalSpend === 0
+                            ? 'bg-white/5 group-hover:bg-white/15'
+                            : bar.hasUnwanted
+                            ? 'bg-rose-500 group-hover:bg-rose-400'
+                            : 'bg-indigo-500 group-hover:bg-indigo-400'
+                        } ${isSel || isHov ? 'ring-2 ring-white' : ''}`}
+                      >
+                        {bar.totalSpend > 0 && (
+                          <span
+                            style={{ writingMode: 'vertical-rl' }}
+                            className="rotate-180 text-[9px] font-mono font-extrabold text-white leading-none tracking-tighter select-none drop-shadow"
+                          >
+                            {compactAmt}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="min-w-[540px] flex justify-between text-[10px] font-mono text-slate-400 pt-1.5">
+                <span>01 {selectedMonth}</span>
+                <span>15 {selectedMonth}</span>
+                <span>{daysInMonth} {selectedMonth}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Food & Dining Meal-Time Breakdown */}
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-4 ${cardBg}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h4 className="text-sm font-bold">🍽️ Food & Dining Meal-Time Split ({selectedMonth})</h4>
+            <p className={`text-xs ${subText}`}>
+              Tracks Breakfast, Lunch, Dinner, and Snacks to show when you spend the most on food
+            </p>
+          </div>
+          <div className="flex items-center gap-3 text-xs">
+            {foodMealSplit.topMeal && (
+              <span className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">
+                Peak Meal: {foodMealSplit.topMeal.meal} ({foodMealSplit.topMeal.pct}%)
+              </span>
+            )}
+            <span className="font-bold text-white">Total Food: {formatMoney(foodMealSplit.totalFood)}</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {[
+            { meal: 'Breakfast', icon: '🌅', color: 'bg-amber-400', border: 'border-amber-500/30 bg-amber-950/15' },
+            { meal: 'Lunch', icon: '☀️', color: 'bg-emerald-400', border: 'border-emerald-500/30 bg-emerald-950/15' },
+            { meal: 'Dinner', icon: '🌙', color: 'bg-indigo-400', border: 'border-indigo-500/30 bg-indigo-950/15' },
+            { meal: 'Snacks', icon: '☕', color: 'bg-rose-400', border: 'border-rose-500/30 bg-rose-950/15' }
+          ].map(cfg => {
+            const stat = foodMealSplit.breakdown.find(b => b.meal === cfg.meal) || {
+              amount: 0,
+              count: 0,
+              pct: 0
+            };
+            return (
+              <div key={cfg.meal} className={`p-4 rounded-2xl border space-y-2 ${cfg.border}`}>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-white">
+                    {cfg.icon} {cfg.meal}
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-300">{stat.pct}%</span>
+                </div>
+                <div className="text-xl font-black text-white">{formatMoney(stat.amount)}</div>
+                <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
+                  <div className={`h-full rounded-full ${cfg.color}`} style={{ width: `${stat.pct}%` }} />
+                </div>
+                <span className="text-[10px] text-slate-400 block">{stat.count} order(s)</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Donut Chart + Clickable Itemized Category Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className={`p-6 md:p-8 rounded-3xl border flex flex-col items-center justify-center ${cardBg}`}>
           <h4 className="text-sm font-bold mb-4">Expense Distribution & Red Flags</h4>
-          <div className="relative w-48 h-48 flex items-center justify-center">
+          <div className="relative w-52 h-52 flex items-center justify-center">
             <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
+              {pieData.length === 0 && (
+                <circle cx="18" cy="18" r="15.915" fill="transparent" stroke="#1E2230" strokeWidth="4" />
+              )}
               {pieData.map((slice, i) => {
                 const strokeDash = `${slice.percentage} ${100 - slice.percentage}`;
                 const prevOffset = pieData.slice(0, i).reduce((sum, s) => sum + s.percentage, 0);
@@ -2126,58 +2397,107 @@ function ExpensesPieChartModule({
                     r="15.915"
                     fill="transparent"
                     stroke={slice.color}
-                    strokeWidth="4"
+                    strokeWidth="4.2"
                     strokeDasharray={strokeDash}
                     strokeDashoffset={-prevOffset}
+                    className="cursor-pointer hover:opacity-80 transition-opacity"
+                    onClick={() => setSelectedCategoryModal(slice.category)}
                   />
                 );
               })}
             </svg>
-            <div className="absolute flex flex-col items-center">
+            <div className="absolute flex flex-col items-center text-center">
               <span className={`text-[10px] uppercase font-mono ${subText}`}>Total Outflow</span>
-              <span className="text-sm font-bold">{formatMoney(totalMonthExpense)}</span>
+              <span className="text-base font-black">{formatMoney(totalMonthExpense)}</span>
+              <span className="text-[10px] text-indigo-300 mt-0.5">{pieData.length} Categories</span>
             </div>
           </div>
           <span className="text-[11px] text-rose-400 mt-4 font-semibold">
-            Red slices = Unwanted / Impulse Spends
+            Click any slice or category to view itemized splitup
           </span>
         </div>
 
         <div className={`lg:col-span-2 p-6 md:p-8 rounded-3xl border space-y-4 ${cardBg}`}>
-          <h4 className="text-sm font-bold">Itemized Category Breakdown</h4>
+          <div className="flex items-center justify-between">
+            <div>
+              <h4 className="text-sm font-bold">Itemized Category Breakdown</h4>
+              <p className={`text-xs ${subText}`}>
+                Click any category card below to open its full date-wise expense splitup popup table
+              </p>
+            </div>
+            <span className="text-[11px] px-2.5 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-semibold">
+              Interactive Drilldown
+            </span>
+          </div>
+
           {pieData.length === 0 ? (
             <p className={`text-xs py-8 text-center ${subText}`}>No expenses recorded in {selectedMonth} yet.</p>
           ) : (
-            <div className="space-y-3">
-              {pieData.map(p => (
-                <div key={p.category} className="space-y-1">
-                  <div className="flex justify-between text-xs">
-                    <span className="flex items-center gap-2">
-                      <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: p.color }}></span>
-                      <span>{p.category}</span>
-                      {p.isUnwanted && (
-                        <span className="px-1.5 py-0.2 rounded text-[10px] bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                          🚨 Unwanted
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {pieData.map(p => {
+                const capPct = p.budgetCap > 0 ? Math.min(100, Math.round((p.amount / p.budgetCap) * 100)) : null;
+                const isOverCap = p.budgetCap > 0 && p.amount > p.budgetCap;
+
+                return (
+                  <div
+                    key={p.category}
+                    onClick={() => setSelectedCategoryModal(p.category)}
+                    className="p-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 hover:border-indigo-500/40 space-y-2.5 cursor-pointer transition group"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0"
+                          style={{ backgroundColor: p.color }}
+                        ></span>
+                        <div className="truncate">
+                          <span className="text-xs font-bold block truncate group-hover:text-indigo-300 transition">
+                            {p.category}
+                          </span>
+                          <span className={`text-[10px] ${subText}`}>
+                            {p.count} transaction(s)
+                            {p.budgetCap > 0 ? ` • Cap: ${formatMoney(p.budgetCap)}` : ''}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="text-xs font-extrabold block">{formatMoney(p.amount)}</span>
+                        <span className="text-[10px] font-mono text-indigo-300">{p.percentage}% share</span>
+                      </div>
+                    </div>
+
+                    <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{ width: `${p.percentage}%`, backgroundColor: p.color }}
+                      ></div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[10px]">
+                      {p.isUnwanted ? (
+                        <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 font-semibold">
+                          🚨 Impulse Flagged
+                        </span>
+                      ) : isOverCap ? (
+                        <span className="text-rose-400 font-semibold">⚠️ {capPct}% of Budget Cap</span>
+                      ) : (
+                        <span className="text-slate-400">
+                          {capPct !== null ? `${capPct}% of cap used` : 'Unbudgeted category'}
                         </span>
                       )}
-                    </span>
-                    <span className="font-semibold">
-                      {formatMoney(p.amount)} ({p.percentage}%)
-                    </span>
+                      <span className="text-indigo-400 font-semibold group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
+                        View Splitup <ChevronRight className="w-3 h-3" />
+                      </span>
+                    </div>
                   </div>
-                  <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{ width: `${p.percentage}%`, backgroundColor: p.color }}
-                    ></div>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
       </div>
 
+      {/* Calendar or Table View */}
       {viewMode === 'calendar' ? (
         <div className={`p-6 md:p-8 rounded-3xl border space-y-4 ${cardBg}`}>
           <h4 className="text-sm font-bold">Monthly Expense Calendar</h4>
@@ -2275,7 +2595,14 @@ function ExpensesPieChartModule({
                         </span>
                       )}
                     </td>
-                    <td className="py-2 px-4">{t.category}</td>
+                    <td className="py-2 px-4">
+                      <button
+                        onClick={() => setSelectedCategoryModal(t.category)}
+                        className="underline decoration-dotted hover:text-indigo-300 transition"
+                      >
+                        {t.category}
+                      </button>
+                    </td>
                     <td className="py-2 px-4 opacity-70">{t.accountName}</td>
                     <td
                       className={`py-2 px-4 text-right font-bold ${
@@ -2309,6 +2636,187 @@ function ExpensesPieChartModule({
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Category Splitup Popup Table Modal */}
+      {selectedCategoryData && (
+        <div
+          onClick={() => setSelectedCategoryModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-2xl bg-[#12141C] border border-[#222634] rounded-3xl p-6 md:p-8 shadow-2xl text-slate-100 space-y-5 max-h-[85vh] flex flex-col"
+          >
+            <div className="flex items-start justify-between pb-4 border-b border-white/10">
+              <div className="flex items-center gap-3">
+                <span
+                  className="w-4 h-4 rounded-full shrink-0"
+                  style={{ backgroundColor: selectedCategoryData.color }}
+                />
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base md:text-lg font-bold text-white">
+                      {selectedCategoryData.category} — Expense Splitup
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                      {selectedMonth}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {selectedCategoryData.txs.length} item(s) &bull; Accounts for{' '}
+                    <strong className="text-white">{selectedCategoryData.percentage}%</strong> of total monthly outflow
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedCategoryModal(null)}
+                className="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Category Summary Strip */}
+            <div className="grid grid-cols-3 gap-3 p-4 rounded-2xl bg-black/40 border border-white/5 text-xs">
+              <div>
+                <span className="text-[10px] font-mono uppercase text-slate-400 block">Category Total</span>
+                <span className="text-lg font-black text-rose-400 mt-0.5 block">
+                  {formatMoney(selectedCategoryData.amount)}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] font-mono uppercase text-slate-400 block">Monthly Budget Cap</span>
+                <span className="text-lg font-bold text-white mt-0.5 block">
+                  {selectedCategoryData.budgetCap > 0 ? formatMoney(selectedCategoryData.budgetCap) : 'No Cap Set'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] font-mono uppercase text-slate-400 block">Average per Item</span>
+                <span className="text-lg font-bold text-indigo-300 mt-0.5 block">
+                  {formatMoney(
+                    selectedCategoryData.txs.length > 0
+                      ? Math.round(selectedCategoryData.amount / selectedCategoryData.txs.length)
+                      : 0
+                  )}
+                </span>
+              </div>
+            </div>
+
+            {/* Money Splitup Stacked Bar */}
+            {selectedCategoryData.txs.length > 0 && selectedCategoryData.amount > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-[11px] text-slate-400">
+                  <span>Proportional Money Splitup Inside {selectedCategoryData.category}</span>
+                  <span>100% ({formatMoney(selectedCategoryData.amount)})</span>
+                </div>
+                <div className="w-full h-3 rounded-full bg-slate-900 overflow-hidden flex gap-0.5 p-0.5 border border-white/5">
+                  {selectedCategoryData.txs.map((t, idx) => {
+                    const share = Math.max(2, (Number(t.amount || 0) / selectedCategoryData.amount) * 100);
+                    const segColors = [
+                      'bg-indigo-500',
+                      'bg-emerald-500',
+                      'bg-amber-500',
+                      'bg-cyan-500',
+                      'bg-purple-500',
+                      'bg-rose-500'
+                    ];
+                    return (
+                      <div
+                        key={t.id}
+                        style={{ width: `${share}%` }}
+                        title={`${t.date} • ${t.title}: ${formatMoney(t.amount)} (${Math.round(share)}%)`}
+                        className={`h-full rounded-sm ${
+                          t.flag === 'Unwanted / Impulse' ? 'bg-rose-500' : segColors[idx % segColors.length]
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Detailed Popup Table */}
+            <div className="overflow-y-auto flex-1 rounded-2xl border border-white/10">
+              {selectedCategoryData.txs.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-8">
+                  No expenses remaining in this category for {selectedMonth}.
+                </p>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-900/95 text-slate-300 sticky top-0 uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th className="py-3 px-4">Date</th>
+                      <th className="py-3 px-4">Expense / Store</th>
+                      <th className="py-3 px-4">Account & Tag</th>
+                      <th className="py-3 px-4 text-right">Split %</th>
+                      <th className="py-3 px-4 text-right">Amount</th>
+                      <th className="py-3 px-4 text-center">Edit</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {selectedCategoryData.txs.map(t => {
+                      const itemPct =
+                        selectedCategoryData.amount > 0
+                          ? ((Number(t.amount || 0) / selectedCategoryData.amount) * 100).toFixed(1)
+                          : '0.0';
+                      return (
+                        <tr key={t.id} className="hover:bg-white/5 transition">
+                          <td className="py-3 px-4 font-mono text-slate-300 whitespace-nowrap">{t.date}</td>
+                          <td className="py-3 px-4 font-semibold text-white">
+                            <span>{t.title}</span>
+                            {t.mealType && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 font-medium">
+                                {t.mealType}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="text-slate-400 block text-[11px]">{t.accountName}</span>
+                            {t.flag === 'Unwanted / Impulse' ? (
+                              <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                                🚨 Impulse
+                              </span>
+                            ) : (
+                              <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] bg-emerald-500/15 text-emerald-300">
+                                Essential
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono text-indigo-300">{itemPct}%</td>
+                          <td className="py-3 px-4 text-right font-extrabold text-rose-400">
+                            {formatMoney(t.amount)}
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <div className="flex items-center justify-center gap-1">
+                              <button
+                                onClick={() => setEditingTx(t)}
+                                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition"
+                                title="Edit Expense"
+                              >
+                                <Edit2 className="w-3 h-3" />
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setTransactions(prev => prev.filter(x => x.id !== t.id));
+                                  showToast('Transaction removed', 'error');
+                                }}
+                                className="p-1.5 text-slate-500 hover:text-rose-400 transition"
+                                title="Delete Expense"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -3998,9 +4506,12 @@ function EditTransactionModal({ tx, budgetItems, bankAccounts, onClose, onSave }
   const [amount, setAmount] = useState(tx.amount?.toString() || '');
   const [type, setType] = useState(tx.type || 'expense');
   const [category, setCategory] = useState(tx.category || budgetItems[0]?.category || 'Miscellaneous');
+  const [mealType, setMealType] = useState(tx.mealType || 'Lunch');
   const [flag, setFlag] = useState(tx.flag || 'Essential');
   const [accountName, setAccountName] = useState(tx.accountName || bankAccounts[0]?.name || 'Primary Salary Account');
   const [date, setDate] = useState(tx.date || new Date().toISOString().slice(0, 10));
+
+  const isFoodCategory = (category || '').toLowerCase().includes('food');
 
   const handleSubmit = e => {
     e.preventDefault();
@@ -4012,6 +4523,7 @@ function EditTransactionModal({ tx, budgetItems, bankAccounts, onClose, onSave }
       amount: Number(amount),
       type,
       category: type === 'income' ? 'Salary' : category,
+      mealType: type === 'expense' && isFoodCategory ? mealType : '',
       flag,
       accountName
     });
@@ -4095,6 +4607,27 @@ function EditTransactionModal({ tx, budgetItems, bankAccounts, onClose, onSave }
                   {!budgetItems.some(b => b.category === category) && <option value={category}>{category}</option>}
                 </select>
               </div>
+              {isFoodCategory && (
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Meal Time</label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {['Breakfast', 'Lunch', 'Dinner', 'Snacks'].map(m => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setMealType(m)}
+                        className={`py-1.5 px-2 rounded-xl text-[11px] font-semibold border text-center transition ${
+                          mealType === m
+                            ? 'bg-amber-500/25 text-amber-300 border-amber-500/50'
+                            : 'bg-slate-900 text-slate-400 border-white/5'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="text-xs text-slate-400 block mb-1">Spending Tag</label>
                 <div className="grid grid-cols-2 gap-2">
@@ -4350,9 +4883,12 @@ function LogExpenseModal({ onClose, budgetItems, bankAccounts, onAddTx }) {
   const [amount, setAmount] = useState('');
   const [type, setType] = useState('expense');
   const [category, setCategory] = useState(budgetItems[0]?.category || 'Food & Dining');
+  const [mealType, setMealType] = useState('Lunch');
   const [flag, setFlag] = useState('Essential');
   const [accountName, setAccountName] = useState(bankAccounts[0]?.name || 'Primary Salary Account');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+
+  const isFoodCategory = (category || '').toLowerCase().includes('food');
 
   const handleSubmit = e => {
     e.preventDefault();
@@ -4364,6 +4900,7 @@ function LogExpenseModal({ onClose, budgetItems, bankAccounts, onAddTx }) {
       amount: Number(amount),
       type,
       category: type === 'income' ? 'Salary' : category,
+      mealType: type === 'expense' && isFoodCategory ? mealType : '',
       flag,
       accountName
     });
@@ -4448,6 +4985,27 @@ function LogExpenseModal({ onClose, budgetItems, bankAccounts, onAddTx }) {
                   ))}
                 </select>
               </div>
+              {isFoodCategory && (
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Meal Time (Food & Dining)</label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {['Breakfast', 'Lunch', 'Dinner', 'Snacks'].map(m => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setMealType(m)}
+                        className={`py-1.5 px-2 rounded-xl text-[11px] font-semibold border text-center transition ${
+                          mealType === m
+                            ? 'bg-amber-500/25 text-amber-300 border-amber-500/50'
+                            : 'bg-slate-900 text-slate-400 border-white/5'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="text-xs text-slate-400 block mb-1">Spending Tag</label>
                 <div className="grid grid-cols-2 gap-2">
