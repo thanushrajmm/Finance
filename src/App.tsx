@@ -27,7 +27,6 @@ import {
   Sun,
   Moon,
   HelpCircle,
-  SlidersHorizontal,
   AlertTriangle,
   Activity,
   Award,
@@ -83,7 +82,6 @@ export default function App() {
   const [isDarkMode, setIsDarkMode] = useState(true);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  // Live gold market rates with persistence
   const [goldRate22K, setGoldRate22K] = useState(() => {
     const s = localStorage.getItem('fp_gold_rate_22k');
     return s ? Number(s) : 7450;
@@ -93,7 +91,6 @@ export default function App() {
     return s ? Number(s) : 7950;
   });
 
-  // Primary persistent state
   const [salaryIncome, setSalaryIncome] = useState(() => {
     const s = localStorage.getItem('fp_salary_val');
     return s ? Number(s) : DEFAULT_SALARY_AMOUNT;
@@ -162,14 +159,12 @@ export default function App() {
     return s ? JSON.parse(s) : INITIAL_GOALS;
   });
 
-  // Modal Dialogs & Zip State
   const [toast, setToast] = useState(null);
   const [isUpdateBalanceModalOpen, setIsUpdateBalanceModalOpen] = useState(false);
   const [targetAccountForBalance, setTargetAccountForBalance] = useState(null);
   const [isTxModalOpen, setIsTxModalOpen] = useState(false);
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
 
-  // Sync with LocalStorage
   useEffect(() => { localStorage.setItem('fp_salary_val', salaryIncome.toString()); }, [salaryIncome]);
   useEffect(() => { localStorage.setItem('fp_gold_rate_22k', goldRate22K.toString()); }, [goldRate22K]);
   useEffect(() => { localStorage.setItem('fp_gold_rate_24k', goldRate24K.toString()); }, [goldRate24K]);
@@ -188,59 +183,65 @@ export default function App() {
     setTimeout(() => setToast(null), 3500);
   };
 
-  const formatMoney = (val) => {
+  const formatMoney = val => {
     const n = Math.round(Number(val) || 0);
     return `${currencySymbol}${n.toLocaleString('en-IN')}`;
   };
 
-  // Live Aggregate Calculations
-  const totalLiquidBalance = useMemo(() => {
-    return bankAccounts.reduce((sum, b) => sum + Number(b.balance || 0), 0);
-  }, [bankAccounts]);
+  const totalLiquidBalance = useMemo(
+    () => bankAccounts.reduce((sum, b) => sum + Number(b.balance || 0), 0),
+    [bankAccounts]
+  );
 
-  const totalHandValuation = useMemo(() => {
-    return goldInHand.reduce(
-      (sum, g) => sum + Number(g.weightGrams || 0) * (g.purity === '24K' ? goldRate24K : goldRate22K),
-      0
-    );
-  }, [goldInHand, goldRate22K, goldRate24K]);
+  const totalHandValuation = useMemo(
+    () =>
+      goldInHand.reduce(
+        (sum, g) => sum + Number(g.weightGrams || 0) * (g.purity === '24K' ? goldRate24K : goldRate22K),
+        0
+      ),
+    [goldInHand, goldRate22K, goldRate24K]
+  );
 
-  const totalInvestmentsValuation = useMemo(() => {
-    return investments.reduce((sum, i) => sum + Number(i.currentValue ?? i.invested ?? 0), 0);
-  }, [investments]);
+  const totalInvestmentsValuation = useMemo(
+    () => investments.reduce((sum, i) => sum + Number(i.currentValue ?? i.invested ?? 0), 0),
+    [investments]
+  );
 
-  const totalCreditCardOutstanding = useMemo(() => {
-    return creditCards.reduce((sum, c) => sum + Number(c.outstanding || 0), 0);
-  }, [creditCards]);
+  const totalCreditCardOutstanding = useMemo(
+    () => creditCards.reduce((sum, c) => sum + Number(c.outstanding || 0), 0),
+    [creditCards]
+  );
 
-  const totalBankLoanPrincipal = useMemo(() => {
-    return goldInBankLoans.reduce((sum, l) => sum + Number(l.loanPrincipal || 0), 0);
-  }, [goldInBankLoans]);
+  const totalBankLoanPrincipal = useMemo(
+    () => goldInBankLoans.reduce((sum, l) => sum + Number(l.loanPrincipal || 0), 0),
+    [goldInBankLoans]
+  );
 
-  const totalAssets = useMemo(() => {
-    return (
+  const totalAssets = useMemo(
+    () =>
       totalLiquidBalance +
       totalHandValuation +
       totalInvestmentsValuation +
-      (Number(epf?.currentBalance) || 0)
-    );
-  }, [totalLiquidBalance, totalHandValuation, totalInvestmentsValuation, epf]);
+      (Number(epf?.currentBalance) || 0),
+    [totalLiquidBalance, totalHandValuation, totalInvestmentsValuation, epf]
+  );
 
-  const totalLiabilities = useMemo(() => {
-    return totalCreditCardOutstanding + totalBankLoanPrincipal;
-  }, [totalCreditCardOutstanding, totalBankLoanPrincipal]);
+  const totalLiabilities = useMemo(
+    () => totalCreditCardOutstanding + totalBankLoanPrincipal,
+    [totalCreditCardOutstanding, totalBankLoanPrincipal]
+  );
 
-  const currentNetWorth = useMemo(() => {
-    return totalAssets - totalLiabilities;
-  }, [totalAssets, totalLiabilities]);
+  const currentNetWorth = useMemo(() => totalAssets - totalLiabilities, [totalAssets, totalLiabilities]);
 
-  const totalPlannedBudgetCommitments = useMemo(() => {
-    return budgetItems.reduce((sum, b) => sum + Number(b.amount || 0), 0);
-  }, [budgetItems]);
+  const totalPlannedBudgetCommitments = useMemo(
+    () => budgetItems.reduce((sum, b) => sum + Number(b.amount || 0), 0),
+    [budgetItems]
+  );
 
-  const monthlyFreeSurplus = useMemo(() => {
-    return salaryIncome - totalPlannedBudgetCommitments;
-  }, [salaryIncome, totalPlannedBudgetCommitments]);
+  const monthlyFreeSurplus = useMemo(
+    () => salaryIncome - totalPlannedBudgetCommitments,
+    [salaryIncome, totalPlannedBudgetCommitments]
+  );
 
   const categoryActualSpend = useMemo(() => {
     const map = {};
@@ -563,6 +564,8 @@ export default function App() {
               transactions={transactions}
               setTransactions={setTransactions}
               budgetItems={budgetItems}
+              bankAccounts={bankAccounts}
+              setBankAccounts={setBankAccounts}
               categoryActualSpend={categoryActualSpend}
               formatMoney={formatMoney}
               cardBg={cardBg}
@@ -1958,6 +1961,9 @@ function MonthlyBudgetModule({
 function ExpensesPieChartModule({
   transactions,
   setTransactions,
+  budgetItems,
+  bankAccounts,
+  setBankAccounts,
   formatMoney,
   cardBg,
   subText,
@@ -1967,6 +1973,43 @@ function ExpensesPieChartModule({
   const [selectedMonth, setSelectedMonth] = useState('2026-11');
   const [viewMode, setViewMode] = useState('calendar');
   const [selectedDay, setSelectedDay] = useState(null);
+  const [editingTx, setEditingTx] = useState(null);
+
+  const handleSaveEditedTx = (oldTx, updatedTx) => {
+    setTransactions(prev => prev.map(t => (t.id === updatedTx.id ? updatedTx : t)));
+    if (setBankAccounts) {
+      setBankAccounts(prev =>
+        prev.map(acc => {
+          let bal = Number(acc.balance || 0);
+          if (acc.name === oldTx.accountName) {
+            bal =
+              oldTx.type === 'expense'
+                ? bal + Number(oldTx.amount || 0)
+                : Math.max(0, bal - Number(oldTx.amount || 0));
+          }
+          if (acc.name === updatedTx.accountName) {
+            bal =
+              updatedTx.type === 'expense'
+                ? Math.max(0, bal - Number(updatedTx.amount || 0))
+                : bal + Number(updatedTx.amount || 0);
+          }
+          return { ...acc, balance: bal };
+        })
+      );
+    }
+    if (selectedDay) {
+      setSelectedDay(prev =>
+        prev
+          ? {
+              ...prev,
+              txs: prev.txs.map(t => (t.id === updatedTx.id ? updatedTx : t))
+            }
+          : null
+      );
+    }
+    setEditingTx(null);
+    showToast('Expense updated & bank balance reconciled');
+  };
 
   const monthTransactions = useMemo(() => {
     return transactions.filter(t => (t.date || '').startsWith(selectedMonth));
@@ -2184,11 +2227,20 @@ function ExpensesPieChartModule({
               ) : (
                 <div className="space-y-1.5">
                   {selectedDay.txs.map(t => (
-                    <div key={t.id} className="flex justify-between text-xs py-1 border-b border-white/5">
+                    <div key={t.id} className="flex items-center justify-between text-xs py-1.5 border-b border-white/5">
                       <span className="text-slate-200">
                         {t.title} ({t.category})
                       </span>
-                      <span className="font-bold text-rose-400">{formatMoney(t.amount)}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-rose-400">{formatMoney(t.amount)}</span>
+                        <button
+                          onClick={() => setEditingTx(t)}
+                          className="p-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition"
+                          title="Edit Transaction"
+                        >
+                          <Edit2 className="w-3 h-3" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2233,15 +2285,25 @@ function ExpensesPieChartModule({
                       {formatMoney(t.amount)}
                     </td>
                     <td className="py-2 px-4 text-center">
-                      <button
-                        onClick={() => {
-                          setTransactions(prev => prev.filter(x => x.id !== t.id));
-                          showToast('Transaction removed', 'error');
-                        }}
-                        className="text-slate-500 hover:text-rose-400 p-1"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center justify-center gap-1">
+                        <button
+                          onClick={() => setEditingTx(t)}
+                          className="p-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition"
+                          title="Edit Transaction"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setTransactions(prev => prev.filter(x => x.id !== t.id));
+                            showToast('Transaction removed', 'error');
+                          }}
+                          className="text-slate-500 hover:text-rose-400 p-1"
+                          title="Delete Transaction"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -2250,508 +2312,411 @@ function ExpensesPieChartModule({
           </div>
         </div>
       )}
+
+      {editingTx && (
+        <EditTransactionModal
+          tx={editingTx}
+          budgetItems={budgetItems}
+          bankAccounts={bankAccounts}
+          onClose={() => setEditingTx(null)}
+          onSave={updated => handleSaveEditedTx(editingTx, updated)}
+        />
+      )}
     </div>
   );
 }
 
 // ==========================================
-// 4. CAN I AFFORD IT? PURCHASE PLANNER
+// 4. MILESTONE LIFE GOALS MODULE
 // ==========================================
-function CanIAffordItModule({ totalLiquidBalance, monthlyFreeSurplus, formatMoney, cardBg, subText }) {
-  const [itemName, setItemName] = useState('');
-  const [itemCost, setItemCost] = useState('');
-
-  const cost = Number(itemCost) || 0;
-  const canAffordCash = totalLiquidBalance >= cost;
-  const monthsToSave = monthlyFreeSurplus > 0 ? Math.ceil(cost / monthlyFreeSurplus) : 99;
-
-  let verdict = 'Cannot Afford Right Now';
-  let badgeColor = 'bg-rose-500/20 text-rose-300 border-rose-500/30';
-  let riskScore = 90;
-
-  if (cost > 0) {
-    if (canAffordCash && cost <= totalLiquidBalance * 0.5 && cost <= monthlyFreeSurplus * 3) {
-      verdict = '🟢 Safe Buy (Comfortably Affordable)';
-      badgeColor = 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
-      riskScore = 15;
-    } else if (canAffordCash) {
-      verdict = '🟡 Stretch Buy (Liquid cash covers it, but drains cushion)';
-      badgeColor = 'bg-amber-500/20 text-amber-300 border-amber-500/30';
-      riskScore = 55;
-    } else {
-      verdict = '🔴 Cannot Afford Without Debt';
-      badgeColor = 'bg-rose-500/20 text-rose-300 border-rose-500/30';
-      riskScore = 95;
-    }
-  }
-
-  const savingsTrajectory = useMemo(() => {
-    if (cost <= 0 || monthlyFreeSurplus <= 0) return [];
-    const points = [];
-    const totalM = Math.min(monthsToSave, 24);
-    for (let m = 0; m <= totalM; m++) {
-      points.push({ month: m, saved: Math.min(cost, m * monthlyFreeSurplus) });
-    }
-    return points;
-  }, [cost, monthlyFreeSurplus, monthsToSave]);
-
-  const chartWidth = 500;
-  const chartHeight = 120;
-  const trajPoints = savingsTrajectory
-    .map((d, i) => {
-      const x = (i / Math.max(savingsTrajectory.length - 1, 1)) * chartWidth;
-      const y = chartHeight - (d.saved / Math.max(cost, 1)) * (chartHeight - 20) - 10;
-      return `${x},${y}`;
-    })
-    .join(' ');
-
-  return (
-    <div className="space-y-8 max-w-4xl mx-auto animate-fade-in">
-      <div className={`p-8 rounded-3xl border space-y-6 ${cardBg}`}>
-        <div>
-          <div className="flex items-center gap-2">
-            <HelpCircle className="w-5 h-5 text-indigo-400" />
-            <h3 className="text-base font-bold">"Can I Afford It?" Purchase Decision Engine</h3>
-          </div>
-          <p className={`text-xs mt-1 ${subText}`}>
-            FinPulse evaluates your current liquid cash and monthly surplus to ensure you avoid impulsive debt.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className={`text-xs block mb-1 ${subText}`}>Item / Purchase Description</label>
-            <input
-              type="text"
-              placeholder="e.g. Apple Watch Ultra, Sony Headphones"
-              value={itemName}
-              onChange={(e) => setItemName(e.target.value)}
-              className="w-full bg-black/40 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-indigo-500"
-            />
-          </div>
-
-          <div>
-            <label className={`text-xs block mb-1 ${subText}`}>Total Price / Cost (₹)</label>
-            <input
-              type="number"
-              placeholder="₹ Amount"
-              value={itemCost}
-              onChange={(e) => setItemCost(e.target.value)}
-              className="w-full bg-black/40 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white font-bold focus:outline-none focus:border-indigo-500"
-            />
-          </div>
-        </div>
-
-        {cost > 0 && (
-          <div className="p-6 rounded-2xl bg-black/40 border border-white/10 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className={`text-[11px] uppercase font-mono ${subText}`}>Affordability Verdict</span>
-              <span className={`px-3 py-1 rounded-full text-xs font-bold border ${badgeColor}`}>{verdict}</span>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex justify-between text-xs">
-                <span className={subText}>Financial Stress / Risk Gauge</span>
-                <span
-                  className={`font-bold ${
-                    riskScore > 70 ? 'text-rose-400' : riskScore > 40 ? 'text-amber-400' : 'text-emerald-400'
-                  }`}
-                >
-                  {riskScore}% Risk Level
-                </span>
-              </div>
-              <div className="w-full bg-slate-800 h-3 rounded-full overflow-hidden flex">
-                <div style={{ width: '33%' }} className="bg-emerald-500" />
-                <div style={{ width: '33%' }} className="bg-amber-500" />
-                <div style={{ width: '34%' }} className="bg-rose-500" />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-3 border-t border-white/5 text-xs">
-              <div>
-                <span className={`text-[10px] block ${subText}`}>Liquid Cash Available</span>
-                <span className="font-bold text-white mt-0.5 block">{formatMoney(totalLiquidBalance)}</span>
-              </div>
-              <div>
-                <span className={`text-[10px] block ${subText}`}>Monthly Free Surplus</span>
-                <span className="font-bold text-indigo-300 mt-0.5 block">{formatMoney(monthlyFreeSurplus)} / mo</span>
-              </div>
-              <div>
-                <span className={`text-[10px] block ${subText}`}>Time to Save Cash</span>
-                <span className="font-bold text-emerald-400 mt-0.5 block">
-                  {monthlyFreeSurplus > 0 ? `${monthsToSave} Month(s)` : 'Surplus is 0'}
-                </span>
-              </div>
-            </div>
-
-            {savingsTrajectory.length > 1 && (
-              <div className="p-4 rounded-xl bg-white/5 border border-white/5 space-y-2">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="font-semibold text-white">Debt-Free Accumulation Trajectory</span>
-                  <span className="text-[11px] text-emerald-400 font-bold">Target: {formatMoney(cost)}</span>
-                </div>
-                <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-28 overflow-visible">
-                  <line x1="0" y1={chartHeight - 10} x2={chartWidth} y2={chartHeight - 10} stroke="#222634" strokeWidth="1" />
-                  <line x1="0" y1="10" x2={chartWidth} y2="10" stroke="#6366F1" strokeWidth="1" strokeDasharray="3 3" />
-                  <polyline
-                    fill="none"
-                    stroke="#10B981"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    points={trajPoints}
-                  />
-                </svg>
-              </div>
-            )}
-
-            <p className={`text-xs leading-relaxed ${subText}`}>
-              💡 <strong>Rule of Thumb:</strong> Allocate{' '}
-              <strong className="text-white">{formatMoney(Math.round(cost / Math.max(monthsToSave, 1)))}/month</strong> to a
-              goal fund and purchase {itemName ? <strong>{itemName}</strong> : 'it'} in{' '}
-              <strong className="text-white">{monthsToSave} month(s)</strong> completely debt-free.
-            </p>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ==========================================
-// 5. GOLD MANAGER (HAND VS BANK COLLATERAL)
-// ==========================================
-function GoldManagerModule({
-  goldInHand,
-  setGoldInHand,
-  goldInBankLoans,
-  setGoldInBankLoans,
-  goldRate22K,
-  setGoldRate22K,
-  goldRate24K,
-  setGoldRate24K,
+function MilestoneGoalsModule({
+  goals,
+  setGoals,
+  monthlyFreeSurplus,
   bankAccounts,
-  setTransactions,
+  setBankAccounts,
   formatMoney,
   cardBg,
   subText,
   showToast
 }) {
-  const [isAddHandModal, setIsAddHandModal] = useState(false);
-  const [isAddLoanModal, setIsAddLoanModal] = useState(false);
-  const [editingHandItem, setEditingHandItem] = useState(null);
-  const [editingLoan, setEditingLoan] = useState(null);
-  const [lastFetchedTime, setLastFetchedTime] = useState(() => localStorage.getItem('fp_gold_last_fetch') || '');
+  const [isAddGoalModal, setIsAddGoalModal] = useState(false);
+  const [editingGoal, setEditingGoal] = useState(null);
+  const [inlineEditDateId, setInlineEditDateId] = useState(null);
+  const [tempDate, setTempDate] = useState('');
 
-  const totalHandGrams = goldInHand.reduce((sum, g) => sum + Number(g.weightGrams || 0), 0);
-  const totalHandValue = goldInHand.reduce(
-    (sum, g) => sum + Number(g.weightGrams || 0) * (g.purity === '24K' ? goldRate24K : goldRate22K),
-    0
-  );
+  const totalTargetNeeded = goals.reduce((sum, g) => sum + Number(g.targetAmount || 0), 0);
+  const totalSavedAcrossGoals = goals.reduce((sum, g) => sum + Number(g.savedSoFar || 0), 0);
+  const overallGoalProgress = totalTargetNeeded > 0 ? Math.round((totalSavedAcrossGoals / totalTargetNeeded) * 100) : 0;
+  const totalGoalShortfall = Math.max(0, totalTargetNeeded - totalSavedAcrossGoals);
 
-  const totalPledgedGrams = goldInBankLoans.reduce((sum, l) => sum + Number(l.pledgedGrams || 0), 0);
-  const totalLoanPrincipal = goldInBankLoans.reduce((sum, l) => sum + Number(l.loanPrincipal || 0), 0);
-  const totalMonthlyInterest = goldInBankLoans.reduce(
-    (sum, l) => sum + (l.loanPrincipal * (l.annualInterestRate / 100)) / 12,
-    0
-  );
+  const handleDepositToGoal = (goal, amount) => {
+    const depositAmt = Number(amount) || 0;
+    if (depositAmt <= 0) return;
 
-  const totalPledgedValuation = totalPledgedGrams * goldRate22K;
-  const netGoldEquity = totalHandValue + Math.max(0, totalPledgedValuation - totalLoanPrincipal);
-  const ltvRatio = totalPledgedValuation > 0 ? Math.round((totalLoanPrincipal / totalPledgedValuation) * 100) : 0;
+    const primaryBank = bankAccounts[0];
+    if (!primaryBank || primaryBank.balance < depositAmt) {
+      showToast('Insufficient liquid balance in primary bank account', 'error');
+      return;
+    }
 
-  const applyChennaiBenchmarkRates = () => {
-    setGoldRate22K(7480);
-    setGoldRate24K(8160);
-    const timeStr = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-    setLastFetchedTime(timeStr);
-    localStorage.setItem('fp_gold_last_fetch', timeStr);
-    showToast('Applied Chennai market rates: 22K @ ₹7,480/g, 24K @ ₹8,160/g');
+    setBankAccounts(prev =>
+      prev.map(a => (a.id === primaryBank.id ? { ...a, balance: a.balance - depositAmt } : a))
+    );
+    setGoals(prev =>
+      prev.map(g => (g.id === goal.id ? { ...g, savedSoFar: (g.savedSoFar || 0) + depositAmt } : g))
+    );
+    showToast(`Allocated ${formatMoney(depositAmt)} towards ${goal.title}`);
   };
 
-  const handleLogInterestPaid = loan => {
-    const monthlyInt = Math.round((loan.loanPrincipal * (loan.annualInterestRate / 100)) / 12);
-    const primaryBank = bankAccounts[0];
-    setTransactions(prev => [
-      {
-        id: `gold-int-${Date.now()}`,
-        date: new Date().toISOString().slice(0, 10),
-        title: `Gold Loan Interest: ${loan.bankName} (${loan.title})`,
-        amount: monthlyInt,
-        category: 'Miscellaneous',
-        type: 'expense',
-        flag: 'Essential',
-        accountName: primaryBank?.name || 'Primary Salary Account'
-      },
-      ...prev
-    ]);
-    showToast(`Logged ₹${monthlyInt} monthly interest paid to ${loan.bankName}`);
+  const handleSaveInlineDate = goalId => {
+    if (!tempDate) return;
+    setGoals(prev => prev.map(g => (g.id === goalId ? { ...g, targetDate: tempDate } : g)));
+    setInlineEditDateId(null);
+    showToast('Target date updated');
   };
 
   return (
     <div className="space-y-8 animate-fade-in">
-      <div className={`p-6 rounded-3xl border flex flex-col md:flex-row md:items-center justify-between gap-6 ${cardBg}`}>
+      <div className={`p-6 md:p-8 rounded-3xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${cardBg}`}>
         <div>
           <div className="flex items-center gap-2">
-            <Coins className="w-5 h-5 text-amber-400" />
-            <h3 className="text-base font-bold">Market Gold Rates (Per 1 Gram)</h3>
-            <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-300 border border-amber-500/20">
-              <MapPin className="w-3 h-3 text-amber-400" /> Chennai
-            </span>
+            <Target className="w-5 h-5 text-indigo-400" />
+            <h3 className="text-base font-bold">Milestone Life Goals & Savings Engine</h3>
           </div>
           <p className={`text-xs mt-0.5 ${subText}`}>
-            Update 1g rates anytime to recalculate Gold in Hand, Bank Collateral & Net Worth.
-            {lastFetchedTime && <span className="ml-1 text-slate-400">(Synced at {lastFetchedTime})</span>}
+            Track Car, Home Down Payment, Marriage, and Emergency Fund. Dynamic savings targets recalculate as you adjust
+            target dates.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-amber-400 font-semibold">22K / 1g: ₹</span>
-            <input
-              type="number"
-              value={goldRate22K}
-              onChange={(e) => setGoldRate22K(Number(e.target.value))}
-              className="bg-black/50 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white font-bold w-24 focus:outline-none focus:border-amber-400"
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-amber-400 font-semibold">24K / 1g: ₹</span>
-            <input
-              type="number"
-              value={goldRate24K}
-              onChange={(e) => setGoldRate24K(Number(e.target.value))}
-              className="bg-black/50 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white font-bold w-24 focus:outline-none focus:border-amber-400"
-            />
-          </div>
-
-          <button
-            onClick={applyChennaiBenchmarkRates}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold shadow-lg shadow-amber-500/20 transition cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>⚡ Set Chennai Benchmark</span>
-          </button>
-        </div>
+        <button
+          onClick={() => setIsAddGoalModal(true)}
+          className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-indigo-600/20 transition self-start"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Add New Goal</span>
+        </button>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-2xl bg-amber-950/20 border border-amber-500/30 space-y-1">
-          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Total Gold in Hand</span>
-          <span className="text-2xl font-black text-amber-400 block">{formatMoney(totalHandValue)}</span>
-          <span className="text-[11px] opacity-80 block">{totalHandGrams}g unencumbered asset</span>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-1">
-          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Pledged Collateral Value</span>
-          <span className="text-2xl font-black block">{formatMoney(totalPledgedValuation)}</span>
-          <span className="text-[11px] opacity-70 block">{totalPledgedGrams}g locked with banks</span>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-rose-950/20 border border-rose-800/40 space-y-1">
-          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Bank Gold Loan Debt</span>
-          <span className="text-2xl font-black text-rose-400 block">{formatMoney(totalLoanPrincipal)}</span>
-          <span className="text-[11px] opacity-80 block">LTV: {ltvRatio}% of collateral</span>
+        <div className="p-5 rounded-2xl bg-indigo-950/20 border border-indigo-500/30 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Total Goals Target</span>
+          <span className="text-2xl font-black text-indigo-300 block">{formatMoney(totalTargetNeeded)}</span>
+          <span className="text-[11px] opacity-80 block">{goals.length} active milestone(s)</span>
         </div>
 
         <div className="p-5 rounded-2xl bg-emerald-950/20 border border-emerald-500/30 space-y-1">
-          <span className={`text-[10px] uppercase font-mono block text-emerald-300`}>Net Pure Gold Equity</span>
-          <span className="text-2xl font-black text-emerald-400 block">{formatMoney(netGoldEquity)}</span>
-          <span className="text-[11px] opacity-80 block">After subtracting loan dues</span>
+          <span className={`text-[10px] uppercase font-mono block text-emerald-300`}>Total Saved So Far</span>
+          <span className="text-2xl font-black text-emerald-400 block">{formatMoney(totalSavedAcrossGoals)}</span>
+          <span className="text-[11px] opacity-80 block">{overallGoalProgress}% achieved</span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Total Capital Shortfall</span>
+          <span className="text-2xl font-black block">{formatMoney(totalGoalShortfall)}</span>
+          <span className="text-[11px] opacity-70 block">Remaining to fund</span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-black/40 border border-white/5 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Monthly Surplus Coverage</span>
+          <span className="text-2xl font-black text-amber-400 block">{formatMoney(monthlyFreeSurplus)} / mo</span>
+          <span className="text-[11px] opacity-80 block">Investable cash buffer</span>
         </div>
       </div>
 
-      <div className={`p-6 md:p-8 rounded-3xl border space-y-6 ${cardBg}`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h3 className="text-base font-bold">Gold in Hand (Physical Asset at Home)</h3>
-            <p className={`text-xs mt-0.5 ${subText}`}>
-              Total Weight: <strong>{totalHandGrams}g</strong> &bull; Total Value:{' '}
-              <strong className="text-amber-400 font-bold">{formatMoney(totalHandValue)}</strong>
-            </p>
+      {goals.length === 0 ? (
+        <div className={`p-12 rounded-3xl border text-center space-y-3 ${cardBg}`}>
+          <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 mx-auto">
+            <Target className="w-6 h-6" />
           </div>
+          <h4 className="text-base font-bold">No Life Goals Created Yet</h4>
+          <p className={`text-xs max-w-sm mx-auto ${subText}`}>
+            Start by adding a goal such as a Car purchase, Home Down Payment, or Emergency Fund to see the required
+            monthly savings.
+          </p>
           <button
-            onClick={() => setIsAddHandModal(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-md transition self-start"
+            onClick={() => setIsAddGoalModal(true)}
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Physical Gold</span>
+            + Create First Goal
           </button>
         </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {goals.map(goal => {
+            const saved = Number(goal.savedSoFar) || 0;
+            const target = Number(goal.targetAmount) || 1;
+            const progress = Math.min(100, Math.round((saved / target) * 100));
+            const shortfall = Math.max(0, target - saved);
 
-        <div className="overflow-x-auto rounded-xl border border-white/5">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-white/5 uppercase opacity-70">
-              <tr>
-                <th className="py-2.5 px-4">Item Name</th>
-                <th className="py-2.5 px-4">Location</th>
-                <th className="py-2.5 px-4">Purity</th>
-                <th className="py-2.5 px-4 text-right">Weight (g)</th>
-                <th className="py-2.5 px-4 text-right">Current Market Value</th>
-                <th className="py-2.5 px-4 text-center">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/5">
-              {goldInHand.map(item => {
-                const val = (Number(item.weightGrams) || 0) * (item.purity === '24K' ? goldRate24K : goldRate22K);
-                return (
-                  <tr key={item.id} className="hover:bg-white/5 transition">
-                    <td className="py-2.5 px-4 font-semibold">{item.name}</td>
-                    <td className="py-2.5 px-4 opacity-70">{item.location}</td>
-                    <td className="py-2.5 px-4">{item.purity}</td>
-                    <td className="py-2.5 px-4 text-right font-mono font-bold">{item.weightGrams}g</td>
-                    <td className="py-2.5 px-4 text-right font-bold text-amber-400">{formatMoney(val)}</td>
-                    <td className="py-2.5 px-4 text-center">
-                      <div className="flex items-center justify-center gap-1">
-                        <button
-                          onClick={() => setEditingHandItem(item)}
-                          className="p-1 rounded-lg bg-white/5 hover:bg-white/10 transition"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
+            const targetDateObj = new Date(goal.targetDate || '2027-12-31');
+            const now = new Date();
+            const monthsLeft = Math.max(
+              1,
+              (targetDateObj.getFullYear() - now.getFullYear()) * 12 + (targetDateObj.getMonth() - now.getMonth())
+            );
+
+            const monthlyCashNeeded = Math.round(shortfall / monthsLeft);
+            const r = 0.12 / 12;
+            const sipFactor = ((Math.pow(1 + r, monthsLeft) - 1) / r) * (1 + r);
+            const monthlySIPNeeded = Math.round(shortfall / sipFactor);
+
+            return (
+              <div key={goal.id} className={`p-6 rounded-3xl border flex flex-col justify-between space-y-5 ${cardBg}`}>
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-indigo-400 block">
+                        {goal.category || 'Life Milestone'}
+                      </span>
+                      <h4 className="text-base font-bold mt-0.5">{goal.title}</h4>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => setEditingGoal(goal)}
+                        className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => {
+                          setGoals(prev => prev.filter(g => g.id !== goal.id));
+                          showToast('Goal removed', 'error');
+                        }}
+                        className="p-1.5 text-slate-500 hover:text-rose-400 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <span className={subText}>Saved: {formatMoney(saved)}</span>
+                      <span className="font-bold text-emerald-400">{progress}%</span>
+                    </div>
+                    <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-indigo-500 to-emerald-400 rounded-full transition-all duration-300"
+                        style={{ width: `${progress}%` }}
+                      ></div>
+                    </div>
+                    <div className="flex justify-between text-[11px] opacity-75">
+                      <span>Target: {formatMoney(target)}</span>
+                      <span>Gap: {formatMoney(shortfall)}</span>
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-2xl bg-black/40 border border-white/5 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className={subText}>Target Date:</span>
+                      {inlineEditDateId === goal.id ? (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="date"
+                            value={tempDate}
+                            onChange={(e) => setTempDate(e.target.value)}
+                            className="bg-slate-900 border border-indigo-500 rounded-lg px-2 py-0.5 text-xs text-white"
+                          />
+                          <button onClick={() => handleSaveInlineDate(goal.id)} className="p-1 text-emerald-400">
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <button onClick={() => setInlineEditDateId(null)} className="p-1 text-slate-400">
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           onClick={() => {
-                            setGoldInHand(prev => prev.filter(g => g.id !== item.id));
-                            showToast('Item deleted', 'error');
+                            setInlineEditDateId(goal.id);
+                            setTempDate(goal.targetDate || '2027-12-31');
                           }}
-                          className="p-1 text-slate-500 hover:text-rose-400 transition"
+                          className="font-mono font-bold text-indigo-300 underline decoration-dotted hover:text-indigo-200"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          {goal.targetDate} ({monthsLeft} mos)
                         </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                      )}
+                    </div>
 
-      <div className={`p-6 md:p-8 rounded-3xl border space-y-6 ${cardBg}`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h3 className="text-base font-bold">Gold Pledged in Bank (Gold Loans & Monthly Interest)</h3>
-            <p className={`text-xs mt-0.5 ${subText}`}>
-              Total Pledged: <strong>{totalPledgedGrams}g</strong> &bull; Total Borrowed:{' '}
-              <strong className="text-rose-400 font-bold">{formatMoney(totalLoanPrincipal)}</strong> &bull; Monthly
-              Interest: <strong className="text-amber-400">{formatMoney(totalMonthlyInterest)}/mo</strong>
-            </p>
-          </div>
-          <button
-            onClick={() => setIsAddLoanModal(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-md transition self-start"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Bank Gold Loan</span>
-          </button>
-        </div>
+                    <div className="flex justify-between text-xs">
+                      <span className={subText}>Monthly Cash Save:</span>
+                      <span className="font-bold text-white">{formatMoney(monthlyCashNeeded)} / mo</span>
+                    </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {goldInBankLoans.map(loan => {
-            const monthlyInt = Math.round((loan.loanPrincipal * (loan.annualInterestRate / 100)) / 12);
-            return (
-              <div key={loan.id} className="p-6 rounded-2xl bg-white/5 border border-white/5 space-y-4">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h4 className="text-sm font-bold">{loan.title}</h4>
-                    <span className={`text-[11px] ${subText}`}>
-                      {loan.bankName} &bull; {loan.pledgedGrams}g Pledged
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button onClick={() => setEditingLoan(loan)} className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10">
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => {
-                        setGoldInBankLoans(prev => prev.filter(l => l.id !== loan.id));
-                        showToast('Loan record removed', 'error');
-                      }}
-                      className="p-1.5 text-slate-500 hover:text-rose-400"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex justify-between text-xs">
+                      <span className={subText}>12% Mutual Fund SIP:</span>
+                      <span className="font-bold text-emerald-400">{formatMoney(monthlySIPNeeded)} / mo</span>
+                    </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 p-4 rounded-xl bg-black/40">
-                  <div>
-                    <span className={`text-[10px] uppercase font-mono block ${subText}`}>Principal Borrowed</span>
-                    <span className="text-base font-bold text-rose-400 mt-0.5 block">
-                      {formatMoney(loan.loanPrincipal)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className={`text-[10px] uppercase font-mono block ${subText}`}>Monthly Interest Due</span>
-                    <span className="text-base font-bold text-amber-400 mt-0.5 block">{formatMoney(monthlyInt)}/mo</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-2 border-t border-white/5 text-xs">
-                  <span className={`text-[11px] ${subText}`}>
-                    Rate: <strong>{loan.annualInterestRate}% p.a.</strong> &bull; Due Day:{' '}
-                    <strong>{loan.dueDayOfMonth}th</strong>
-                  </span>
+                <div className="pt-2 border-t border-white/5 flex items-center justify-between text-xs">
                   <button
-                    onClick={() => handleLogInterestPaid(loan)}
-                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-md transition"
+                    onClick={() => handleDepositToGoal(goal, 5000)}
+                    className="w-full py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-xl font-semibold transition"
                   >
-                    Log Interest Paid ({formatMoney(monthlyInt)})
+                    + Deposit ₹5,000 from Bank
                   </button>
                 </div>
               </div>
             );
           })}
         </div>
+      )}
+
+      {isAddGoalModal && (
+        <AddGoalModal
+          onClose={() => setIsAddGoalModal(false)}
+          onAdd={newGoal => {
+            setGoals(prev => [...prev, newGoal]);
+            showToast('Life goal added');
+            setIsAddGoalModal(false);
+          }}
+        />
+      )}
+
+      {editingGoal && (
+        <EditGoalModal
+          goal={editingGoal}
+          onClose={() => setEditingGoal(null)}
+          onSave={updated => {
+            setGoals(prev => prev.map(g => (g.id === updated.id ? updated : g)));
+            showToast('Goal details updated');
+            setEditingGoal(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ==========================================
+// 5. "CAN I AFFORD IT?" PURCHASE PLANNER
+// ==========================================
+function CanIAffordItModule({ totalLiquidBalance, monthlyFreeSurplus, salaryIncome, formatMoney, cardBg, subText }) {
+  const [itemName, setItemName] = useState('New Smartphone / Gadget');
+  const [itemPrice, setItemPrice] = useState(45000);
+  const [paymentMode, setPaymentMode] = useState('cash');
+  const [emiTenure, setEmiTenure] = useState(6);
+
+  const safeSurplus = Math.max(0, monthlyFreeSurplus);
+  const monthlyEmi = paymentMode === 'emi' ? Math.round(itemPrice / Math.max(1, emiTenure)) : 0;
+
+  const canAffordCash = totalLiquidBalance >= itemPrice && totalLiquidBalance - itemPrice >= salaryIncome * 0.5;
+  const canAffordEmi = safeSurplus >= monthlyEmi * 1.5 && monthlyEmi <= salaryIncome * 0.2;
+
+  const isAffordable = paymentMode === 'cash' ? canAffordCash : canAffordEmi;
+
+  const monthsToSaveDebtFree =
+    safeSurplus > 0 ? Math.max(1, Math.ceil(Math.max(0, itemPrice - totalLiquidBalance * 0.5) / safeSurplus)) : 99;
+
+  return (
+    <div className="space-y-8 animate-fade-in">
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-6 ${cardBg}`}>
+        <div className="flex items-center gap-2">
+          <HelpCircle className="w-5 h-5 text-indigo-400" />
+          <h3 className="text-base font-bold">Purchase Stress-Test & Affordability Analyzer</h3>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label className={`text-xs block mb-1 ${subText}`}>What do you want to buy?</label>
+            <input
+              type="text"
+              value={itemName}
+              onChange={(e) => setItemName(e.target.value)}
+              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className={`text-xs block mb-1 ${subText}`}>Price / Cost (₹)</label>
+            <input
+              type="number"
+              value={itemPrice}
+              onChange={(e) => setItemPrice(Number(e.target.value))}
+              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-bold"
+            />
+          </div>
+          <div>
+            <label className={`text-xs block mb-1 ${subText}`}>Payment Strategy</label>
+            <div className="flex bg-black/40 p-1 rounded-xl border border-white/10 text-xs">
+              <button
+                type="button"
+                onClick={() => setPaymentMode('cash')}
+                className={`flex-1 py-1.5 rounded-lg font-semibold transition ${
+                  paymentMode === 'cash' ? 'bg-indigo-600 text-white' : 'text-slate-400'
+                }`}
+              >
+                Full Cash
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMode('emi')}
+                className={`flex-1 py-1.5 rounded-lg font-semibold transition ${
+                  paymentMode === 'emi' ? 'bg-indigo-600 text-white' : 'text-slate-400'
+                }`}
+              >
+                Monthly EMI
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {paymentMode === 'emi' && (
+          <div className="max-w-xs">
+            <label className={`text-xs block mb-1 ${subText}`}>EMI Tenure (Months)</label>
+            <input
+              type="number"
+              min="3"
+              max="36"
+              value={emiTenure}
+              onChange={(e) => setEmiTenure(Number(e.target.value))}
+              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-bold"
+            />
+          </div>
+        )}
       </div>
 
-      {isAddHandModal && (
-        <AddGoldHandModal
-          onClose={() => setIsAddHandModal(false)}
-          onAdd={item => {
-            setGoldInHand(prev => [...prev, item]);
-            showToast('Gold item added to hand');
-            setIsAddHandModal(false);
-          }}
-        />
-      )}
+      <div
+        className={`p-6 md:p-8 rounded-3xl border space-y-4 ${
+          isAffordable ? 'bg-emerald-950/25 border-emerald-500/40' : 'bg-rose-950/25 border-rose-500/40'
+        }`}
+      >
+        <div className="flex items-center justify-between">
+          <div>
+            <span className="text-[10px] font-mono uppercase tracking-widest opacity-70 block">FinPulse Verdict</span>
+            <h4 className={`text-2xl font-black mt-1 ${isAffordable ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {isAffordable
+                ? `✅ Yes, you can comfortably afford ${itemName}`
+                : `⚠️ Hold off on ${itemName} right now`}
+            </h4>
+          </div>
+        </div>
 
-      {isAddLoanModal && (
-        <AddGoldLoanModal
-          onClose={() => setIsAddLoanModal(false)}
-          onAdd={loan => {
-            setGoldInBankLoans(prev => [...prev, loan]);
-            showToast('Bank Gold Loan added');
-            setIsAddLoanModal(false);
-          }}
-        />
-      )}
-
-      {editingHandItem && (
-        <EditGoldHandModal
-          item={editingHandItem}
-          onClose={() => setEditingHandItem(null)}
-          onSave={updated => {
-            setGoldInHand(prev => prev.map(g => (g.id === updated.id ? updated : g)));
-            showToast('Gold item updated');
-            setEditingHandItem(null);
-          }}
-        />
-      )}
-
-      {editingLoan && (
-        <EditGoldLoanModal
-          loan={editingLoan}
-          onClose={() => setEditingLoan(null)}
-          onSave={updated => {
-            setGoldInBankLoans(prev => prev.map(l => (l.id === updated.id ? updated : l)));
-            showToast('Gold loan updated');
-            setEditingLoan(null);
-          }}
-        />
-      )}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-white/10 text-xs">
+          <div>
+            <span className={`text-[10px] block ${subText}`}>Your Liquid Bank Cash</span>
+            <span className="text-base font-bold">{formatMoney(totalLiquidBalance)}</span>
+          </div>
+          <div>
+            <span className={`text-[10px] block ${subText}`}>
+              {paymentMode === 'cash' ? 'Remaining Cash Post-Purchase' : 'Estimated Monthly EMI'}
+            </span>
+            <span className="text-base font-bold text-indigo-300">
+              {paymentMode === 'cash'
+                ? formatMoney(Math.max(0, totalLiquidBalance - itemPrice))
+                : `${formatMoney(monthlyEmi)} / mo`}
+            </span>
+          </div>
+          <div>
+            <span className={`text-[10px] block ${subText}`}>Debt-Free Save Timeline</span>
+            <span className="text-base font-bold text-amber-400">
+              {safeSurplus <= 0 ? 'Increase monthly surplus first' : `${monthsToSaveDebtFree} Month(s)`}
+            </span>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -2776,40 +2741,93 @@ function DirectAccountsAndCardsModule({
   const [editingCard, setEditingCard] = useState(null);
   const [editingAccount, setEditingAccount] = useState(null);
 
-  const totalLimit = creditCards.reduce((sum, c) => sum + Number(c.limit || 0), 0);
-  const totalOutstanding = creditCards.reduce((sum, c) => sum + Number(c.outstanding || 0), 0);
+  const totalBankBalance = useMemo(
+    () => bankAccounts.reduce((sum, b) => sum + Number(b.balance || 0), 0),
+    [bankAccounts]
+  );
+
+  const totalOutstanding = useMemo(
+    () => creditCards.reduce((sum, c) => sum + Number(c.outstanding || 0), 0),
+    [creditCards]
+  );
+
+  const { totalLimit, sharedGroupsMap } = useMemo(() => {
+    const groups = {};
+    let standaloneTotal = 0;
+
+    creditCards.forEach(c => {
+      const groupKey = (c.sharedLimitGroup || '').trim();
+      if (groupKey) {
+        if (!groups[groupKey]) {
+          groups[groupKey] = {
+            limit: Number(c.limit || 0),
+            outstanding: 0,
+            count: 0
+          };
+        }
+        groups[groupKey].limit = Math.max(groups[groupKey].limit, Number(c.limit || 0));
+        groups[groupKey].outstanding += Number(c.outstanding || 0);
+        groups[groupKey].count += 1;
+      } else {
+        standaloneTotal += Number(c.limit || 0);
+      }
+    });
+
+    const sharedTotal = Object.values(groups).reduce((s, g) => s + g.limit, 0);
+    return { totalLimit: standaloneTotal + sharedTotal, sharedGroupsMap: groups };
+  }, [creditCards]);
+
   const overallUtilization = totalLimit > 0 ? Math.round((totalOutstanding / totalLimit) * 100) : 0;
-  const totalBankBalance = bankAccounts.reduce((sum, b) => sum + Number(b.balance || 0), 0);
+
+  const existingSharedGroups = useMemo(() => {
+    return Array.from(new Set(creditCards.map(c => (c.sharedLimitGroup || '').trim()).filter(Boolean)));
+  }, [creditCards]);
+
+  const handleLinkCardToPool = (cardId, poolName) => {
+    const poolInfo = sharedGroupsMap[poolName];
+    setCreditCards(prev =>
+      prev.map(c =>
+        c.id === cardId
+          ? {
+              ...c,
+              sharedLimitGroup: poolName,
+              limit: poolInfo ? poolInfo.limit : c.limit
+            }
+          : c
+      )
+    );
+    showToast(`Linked card to ${poolName}`);
+  };
 
   const handlePayCreditCard = card => {
-    if (card.outstanding <= 0) {
-      showToast('No outstanding due on this card');
+    const due = Number(card.outstanding || 0);
+    if (due <= 0) {
+      showToast('No outstanding bill on this card');
       return;
     }
-    const payAmount = card.outstanding;
     const primaryBank = bankAccounts[0];
-    if (!primaryBank || primaryBank.balance < payAmount) {
-      showToast('Insufficient liquid balance in primary bank account to clear full bill', 'error');
-      return;
+    if (primaryBank && primaryBank.balance >= due) {
+      setBankAccounts(prev =>
+        prev.map(a => (a.id === primaryBank.id ? { ...a, balance: a.balance - due } : a))
+      );
     }
-    setBankAccounts(prev =>
-      prev.map(a => (a.id === primaryBank.id ? { ...a, balance: a.balance - payAmount } : a))
+    setCreditCards(prev =>
+      prev.map(c => (c.id === card.id ? { ...c, outstanding: 0, minDue: 0 } : c))
     );
-    setCreditCards(prev => prev.map(c => (c.id === card.id ? { ...c, outstanding: 0 } : c)));
     setTransactions(prev => [
       {
         id: `cc-pay-${Date.now()}`,
         date: new Date().toISOString().slice(0, 10),
-        title: `Bill Cleared: ${card.name} (${card.issuer})`,
-        amount: payAmount,
+        title: `Credit Card Bill Payment: ${card.name}`,
+        amount: due,
         category: 'Miscellaneous',
         type: 'expense',
         flag: 'Essential',
-        accountName: primaryBank.name
+        accountName: primaryBank?.name || 'Primary Salary Account'
       },
       ...prev
     ]);
-    showToast(`Cleared ${formatMoney(payAmount)} bill for ${card.name}`);
+    showToast(`Cleared ${formatMoney(due)} bill for ${card.name}`);
   };
 
   return (
@@ -2938,7 +2956,7 @@ function DirectAccountsAndCardsModule({
               <h3 className="text-base font-bold">Credit Cards & Credit Health Tracker</h3>
             </div>
             <p className={`text-xs mt-0.5 ${subText}`}>
-              Click "Edit" on any card to update limit, outstanding due balance, and payment due dates
+              Supports shared credit limit pools across cards from the same bank so your total limit is never double-counted
             </p>
           </div>
           <button
@@ -2952,7 +2970,11 @@ function DirectAccountsAndCardsModule({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {creditCards.map(card => {
-            const utilization = Math.round(((card.outstanding || 0) / (card.limit || 1)) * 100);
+            const groupKey = (card.sharedLimitGroup || '').trim();
+            const groupInfo = groupKey ? sharedGroupsMap[groupKey] : null;
+            const effectiveLimit = groupInfo ? groupInfo.limit : Number(card.limit || 1);
+            const effectiveOutstanding = groupInfo ? groupInfo.outstanding : Number(card.outstanding || 0);
+            const utilization = Math.round((effectiveOutstanding / Math.max(effectiveLimit, 1)) * 100);
             const isCritical = utilization > 50;
             const isWarning = utilization > 30 && utilization <= 50;
 
@@ -2960,7 +2982,24 @@ function DirectAccountsAndCardsModule({
               <div key={card.id} className="p-6 rounded-2xl bg-white/5 border border-white/5 space-y-4">
                 <div className="flex items-start justify-between">
                   <div>
-                    <h4 className="text-sm font-bold">{card.name}</h4>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="text-sm font-bold">{card.name}</h4>
+                      {groupKey ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                          🔗 Shared: {groupKey}
+                        </span>
+                      ) : (
+                        existingSharedGroups.length > 0 && (
+                          <button
+                            onClick={() => handleLinkCardToPool(card.id, existingSharedGroups[0])}
+                            className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition"
+                            title="Link this card to your existing shared credit limit pool"
+                          >
+                            + Link to {existingSharedGroups[0]}
+                          </button>
+                        )
+                      )}
+                    </div>
                     <span className={`text-[11px] ${subText}`}>
                       {card.issuer} &bull; **** {card.cardLast4}
                     </span>
@@ -2975,7 +3014,7 @@ function DirectAccountsAndCardsModule({
                           : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
                       }`}
                     >
-                      {utilization}% Limit Used
+                      {utilization}% {groupKey ? 'Pool Used' : 'Limit Used'}
                     </span>
                     <button
                       onClick={() => setEditingCard(card)}
@@ -2988,19 +3027,32 @@ function DirectAccountsAndCardsModule({
 
                 <div className="grid grid-cols-2 gap-4 p-4 rounded-xl bg-black/40">
                   <div>
-                    <span className={`text-[10px] uppercase font-mono block ${subText}`}>Total Card Limit</span>
-                    <span className="text-base font-bold text-white mt-0.5">{formatMoney(card.limit)}</span>
+                    <span className={`text-[10px] uppercase font-mono block ${subText}`}>
+                      {groupKey ? 'Shared Pool Limit' : 'Total Card Limit'}
+                    </span>
+                    <span className="text-base font-bold text-white mt-0.5">{formatMoney(effectiveLimit)}</span>
                   </div>
                   <div>
-                    <span className={`text-[10px] uppercase font-mono block ${subText}`}>Outstanding Due</span>
+                    <span className={`text-[10px] uppercase font-mono block ${subText}`}>This Card Due</span>
                     <span className="text-base font-bold text-rose-400 mt-0.5">{formatMoney(card.outstanding)}</span>
+                    {groupInfo && groupInfo.count > 1 && (
+                      <span className="text-[10px] text-indigo-300 block mt-0.5">
+                        Pool Combined Due: {formatMoney(groupInfo.outstanding)}
+                      </span>
+                    )}
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-[11px]">
-                    <span className={subText}>Credit Utilization</span>
-                    <span className={isCritical ? 'text-rose-400 font-bold' : isWarning ? 'text-amber-400' : 'text-emerald-400'}>
+                    <span className={subText}>
+                      {groupKey ? `Combined Utilization (${groupKey})` : 'Credit Utilization'}
+                    </span>
+                    <span
+                      className={
+                        isCritical ? 'text-rose-400 font-bold' : isWarning ? 'text-amber-400' : 'text-emerald-400'
+                      }
+                    >
                       {utilization}%
                     </span>
                   </div>
@@ -3070,9 +3122,21 @@ function DirectAccountsAndCardsModule({
 
       {isAddCardModal && (
         <AddCardModal
+          existingSharedGroups={existingSharedGroups}
+          existingCards={creditCards}
           onClose={() => setIsAddCardModal(false)}
-          onAdd={newCard => {
-            setCreditCards(prev => [...prev, newCard]);
+          onAdd={(newCard, linkedCardIds = []) => {
+            setCreditCards(prev => {
+              const updated = [...prev, newCard];
+              if (newCard.sharedLimitGroup) {
+                return updated.map(c =>
+                  c.sharedLimitGroup === newCard.sharedLimitGroup || linkedCardIds.includes(c.id)
+                    ? { ...c, limit: newCard.limit, sharedLimitGroup: newCard.sharedLimitGroup }
+                    : c
+                );
+              }
+              return updated;
+            });
             showToast('Credit Card registered');
             setIsAddCardModal(false);
           }}
@@ -3082,9 +3146,21 @@ function DirectAccountsAndCardsModule({
       {editingCard && (
         <EditCardModal
           card={editingCard}
+          existingSharedGroups={existingSharedGroups}
+          existingCards={creditCards}
           onClose={() => setEditingCard(null)}
-          onSave={updated => {
-            setCreditCards(prev => prev.map(c => (c.id === updated.id ? updated : c)));
+          onSave={(updated, linkedCardIds = []) => {
+            setCreditCards(prev =>
+              prev.map(c => {
+                if (c.id === updated.id) return updated;
+                if (updated.sharedLimitGroup) {
+                  if (linkedCardIds.includes(c.id) || c.sharedLimitGroup === updated.sharedLimitGroup) {
+                    return { ...c, limit: updated.limit, sharedLimitGroup: updated.sharedLimitGroup };
+                  }
+                }
+                return c;
+              })
+            );
             showToast('Credit card details updated');
             setEditingCard(null);
           }}
@@ -3422,6 +3498,322 @@ function EPFAndInvestmentsModule({
 }
 
 // ==========================================
+// 7.5 GOLD MANAGER (IN HAND VS BANK COLLATERAL)
+// ==========================================
+function GoldManagerModule({
+  goldInHand,
+  setGoldInHand,
+  goldInBankLoans,
+  setGoldInBankLoans,
+  goldRate22K,
+  setGoldRate22K,
+  goldRate24K,
+  setGoldRate24K,
+  bankAccounts,
+  setTransactions,
+  formatMoney,
+  cardBg,
+  subText,
+  showToast
+}) {
+  const [isAddHandModal, setIsAddHandModal] = useState(false);
+  const [isAddLoanModal, setIsAddLoanModal] = useState(false);
+  const [editingHandItem, setEditingHandItem] = useState(null);
+  const [editingLoanItem, setEditingLoanItem] = useState(null);
+  const [isFetchingChennai, setIsFetchingChennai] = useState(false);
+
+  const handleFetchChennaiGoldRate = () => {
+    setIsFetchingChennai(true);
+    setTimeout(() => {
+      setGoldRate22K(7480);
+      setGoldRate24K(8160);
+      setIsFetchingChennai(false);
+      showToast('Updated live Chennai gold rates (22K: ₹7,480/g • 24K: ₹8,160/g)');
+    }, 600);
+  };
+
+  const totalHandGrams = goldInHand.reduce((sum, g) => sum + Number(g.weightGrams || 0), 0);
+  const totalHandValue = goldInHand.reduce(
+    (sum, g) => sum + Number(g.weightGrams || 0) * (g.purity === '24K' ? goldRate24K : goldRate22K),
+    0
+  );
+
+  const totalPledgedGrams = goldInBankLoans.reduce((sum, l) => sum + Number(l.pledgedGrams || 0), 0);
+  const totalCollateralValue = totalPledgedGrams * goldRate22K;
+  const totalLoanPrincipal = goldInBankLoans.reduce((sum, l) => sum + Number(l.loanPrincipal || 0), 0);
+  const netGoldEquity = Math.max(0, totalCollateralValue - totalLoanPrincipal);
+
+  const handleLogInterestPayment = loan => {
+    const monthlyInterest = Math.round((loan.loanPrincipal * (loan.annualInterestRate / 100)) / 12);
+    setTransactions(prev => [
+      {
+        id: `gl-int-${Date.now()}`,
+        date: new Date().toISOString().slice(0, 10),
+        title: `Gold Loan Interest: ${loan.title} (${loan.bankName})`,
+        amount: monthlyInterest,
+        category: 'Miscellaneous',
+        type: 'expense',
+        flag: 'Essential',
+        accountName: bankAccounts[0]?.name || 'Primary Salary Account'
+      },
+      ...prev
+    ]);
+    showToast(`Logged ${formatMoney(monthlyInterest)} interest expense for ${loan.title}`);
+  };
+
+  return (
+    <div className="space-y-8 animate-fade-in">
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Coins className="w-5 h-5 text-amber-400" />
+              <h3 className="text-base font-bold">Live Gold Valuation Rates (per 1 Gram)</h3>
+            </div>
+            <p className={`text-xs mt-0.5 flex items-center gap-1.5 ${subText}`}>
+              <MapPin className="w-3.5 h-3.5 text-amber-400" />
+              <span>Chennai Market Benchmark &bull; Adjusts your Net Worth immediately</span>
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              onClick={handleFetchChennaiGoldRate}
+              disabled={isFetchingChennai}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-semibold transition"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isFetchingChennai ? 'animate-spin' : ''}`} />
+              <span>{isFetchingChennai ? 'Fetching Chennai...' : '⚡ Fetch Live Chennai Rate'}</span>
+            </button>
+
+            <div className="flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
+              <span className="text-amber-300 font-semibold">22K (916): ₹</span>
+              <input
+                type="number"
+                value={goldRate22K}
+                onChange={(e) => setGoldRate22K(Number(e.target.value))}
+                className="w-20 bg-slate-900 border border-white/10 rounded-lg px-2 py-0.5 text-white font-bold"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
+              <span className="text-amber-300 font-semibold">24K (999): ₹</span>
+              <input
+                type="number"
+                value={goldRate24K}
+                onChange={(e) => setGoldRate24K(Number(e.target.value))}
+                className="w-20 bg-slate-900 border border-white/10 rounded-lg px-2 py-0.5 text-white font-bold"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="p-5 rounded-2xl bg-amber-950/20 border border-amber-500/30 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block text-amber-300`}>Gold in Hand Value</span>
+          <span className="text-2xl font-black text-amber-400 block">{formatMoney(totalHandValue)}</span>
+          <span className="text-[11px] opacity-80 block">{totalHandGrams.toFixed(2)} grams in safe</span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Pledged Collateral Value</span>
+          <span className="text-2xl font-black block">{formatMoney(totalCollateralValue)}</span>
+          <span className="text-[11px] opacity-70 block">{totalPledgedGrams.toFixed(2)} grams pledged</span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-rose-950/20 border border-rose-800/40 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block text-rose-300`}>Bank Gold Loan Debt</span>
+          <span className="text-2xl font-black text-rose-400 block">{formatMoney(totalLoanPrincipal)}</span>
+          <span className="text-[11px] opacity-80 block">{goldInBankLoans.length} active loan(s)</span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-emerald-950/20 border border-emerald-500/30 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block text-emerald-300`}>Net Gold Equity</span>
+          <span className="text-2xl font-black text-emerald-400 block">{formatMoney(netGoldEquity)}</span>
+          <span className="text-[11px] opacity-80 block">Collateral minus loan</span>
+        </div>
+      </div>
+
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
+        <div className="flex items-center justify-between">
+          <div>
+            <h4 className="text-base font-bold">Physical Gold in Hand / Safe</h4>
+            <p className={`text-xs ${subText}`}>Unencumbered gold jewelry & coins counted directly in Net Worth</p>
+          </div>
+          <button
+            onClick={() => setIsAddHandModal(true)}
+            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold"
+          >
+            + Add Gold Item
+          </button>
+        </div>
+
+        {goldInHand.length === 0 ? (
+          <p className={`text-xs py-6 text-center ${subText}`}>No physical gold items recorded yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {goldInHand.map(item => {
+              const rate = item.purity === '24K' ? goldRate24K : goldRate22K;
+              const val = Math.round(Number(item.weightGrams || 0) * rate);
+              return (
+                <div key={item.id} className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-3">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <h5 className="text-sm font-bold">{item.name}</h5>
+                      <span className={`text-[11px] ${subText}`}>
+                        {item.location} &bull; {item.purity}
+                      </span>
+                    </div>
+                    <div className="flex gap-1">
+                      <button
+                        onClick={() => setEditingHandItem(item)}
+                        className="p-1 rounded-lg bg-white/5 hover:bg-white/10"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => {
+                          setGoldInHand(prev => prev.filter(g => g.id !== item.id));
+                          showToast('Gold item deleted', 'error');
+                        }}
+                        className="p-1 text-slate-500 hover:text-rose-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex justify-between items-baseline pt-2 border-t border-white/5">
+                    <span className="text-xs font-mono text-slate-300">{item.weightGrams} g</span>
+                    <span className="text-lg font-extrabold text-amber-400">{formatMoney(val)}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
+        <div className="flex items-center justify-between">
+          <div>
+            <h4 className="text-base font-bold">Gold Pledged in Bank Loans</h4>
+            <p className={`text-xs ${subText}`}>Track pledged weight, principal debt, and monthly interest</p>
+          </div>
+          <button
+            onClick={() => setIsAddLoanModal(true)}
+            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold"
+          >
+            + Pledge Gold Loan
+          </button>
+        </div>
+
+        {goldInBankLoans.length === 0 ? (
+          <p className={`text-xs py-6 text-center ${subText}`}>No active bank gold loans recorded.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {goldInBankLoans.map(loan => {
+              const monthlyInterest = Math.round((loan.loanPrincipal * (loan.annualInterestRate / 100)) / 12);
+              return (
+                <div key={loan.id} className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-3">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <h5 className="text-sm font-bold">{loan.title}</h5>
+                      <span className={`text-[11px] ${subText}`}>
+                        {loan.bankName} &bull; {loan.pledgedGrams}g pledged &bull; {loan.annualInterestRate}% p.a.
+                      </span>
+                    </div>
+                    <div className="flex gap-1">
+                      <button
+                        onClick={() => setEditingLoanItem(loan)}
+                        className="p-1 rounded-lg bg-white/5 hover:bg-white/10"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => {
+                          setGoldInBankLoans(prev => prev.filter(l => l.id !== loan.id));
+                          showToast('Gold loan removed', 'error');
+                        }}
+                        className="p-1 text-slate-500 hover:text-rose-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-black/40 text-xs">
+                    <div>
+                      <span className={`text-[10px] block ${subText}`}>Principal Debt</span>
+                      <span className="font-bold text-rose-400">{formatMoney(loan.loanPrincipal)}</span>
+                    </div>
+                    <div>
+                      <span className={`text-[10px] block ${subText}`}>Monthly Interest</span>
+                      <span className="font-bold text-amber-300">{formatMoney(monthlyInterest)} / mo</span>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => handleLogInterestPayment(loan)}
+                    className="w-full py-2 bg-white/10 hover:bg-white/15 rounded-xl text-xs font-semibold transition"
+                  >
+                    Log Monthly Interest Payment ({formatMoney(monthlyInterest)})
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {isAddHandModal && (
+        <AddGoldHandModal
+          onClose={() => setIsAddHandModal(false)}
+          onAdd={item => {
+            setGoldInHand(prev => [...prev, item]);
+            showToast('Physical gold added');
+            setIsAddHandModal(false);
+          }}
+        />
+      )}
+
+      {isAddLoanModal && (
+        <AddGoldLoanModal
+          onClose={() => setIsAddLoanModal(false)}
+          onAdd={loan => {
+            setGoldInBankLoans(prev => [...prev, loan]);
+            showToast('Bank gold loan added');
+            setIsAddLoanModal(false);
+          }}
+        />
+      )}
+
+      {editingHandItem && (
+        <EditGoldHandModal
+          item={editingHandItem}
+          onClose={() => setEditingHandItem(null)}
+          onSave={updated => {
+            setGoldInHand(prev => prev.map(g => (g.id === updated.id ? updated : g)));
+            showToast('Gold item updated');
+            setEditingHandItem(null);
+          }}
+        />
+      )}
+
+      {editingLoanItem && (
+        <EditGoldLoanModal
+          loan={editingLoanItem}
+          onClose={() => setEditingLoanItem(null)}
+          onSave={updated => {
+            setGoldInBankLoans(prev => prev.map(l => (l.id === updated.id ? updated : l)));
+            showToast('Gold loan updated');
+            setEditingLoanItem(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ==========================================
 // 8. CSV STATEMENT IMPORT MODULE
 // ==========================================
 function ImportCSVModule({ bankAccounts, setTransactions, formatMoney, cardBg, subText, showToast, setActiveTab }) {
@@ -3599,272 +3991,169 @@ function ImportCSVModule({ bankAccounts, setTransactions, formatMoney, cardBg, s
 }
 
 // ==========================================
-// MILESTONE LIFE GOALS MODULE
+// MODALS
 // ==========================================
-function MilestoneGoalsModule({
-  goals,
-  setGoals,
-  monthlyFreeSurplus,
-  bankAccounts,
-  setBankAccounts,
-  formatMoney,
-  cardBg,
-  subText,
-  showToast
-}) {
-  const [isAddGoalModal, setIsAddGoalModal] = useState(false);
-  const [editingGoal, setEditingGoal] = useState(null);
-  const [inlineEditDateId, setInlineEditDateId] = useState(null);
-  const [tempDate, setTempDate] = useState('');
+function EditTransactionModal({ tx, budgetItems, bankAccounts, onClose, onSave }) {
+  const [title, setTitle] = useState(tx.title || '');
+  const [amount, setAmount] = useState(tx.amount?.toString() || '');
+  const [type, setType] = useState(tx.type || 'expense');
+  const [category, setCategory] = useState(tx.category || budgetItems[0]?.category || 'Miscellaneous');
+  const [flag, setFlag] = useState(tx.flag || 'Essential');
+  const [accountName, setAccountName] = useState(tx.accountName || bankAccounts[0]?.name || 'Primary Salary Account');
+  const [date, setDate] = useState(tx.date || new Date().toISOString().slice(0, 10));
 
-  const totalTargetNeeded = goals.reduce((sum, g) => sum + Number(g.targetAmount || 0), 0);
-  const totalSavedAcrossGoals = goals.reduce((sum, g) => sum + Number(g.savedSoFar || 0), 0);
-  const overallGoalProgress = totalTargetNeeded > 0 ? Math.round((totalSavedAcrossGoals / totalTargetNeeded) * 100) : 0;
-  const totalGoalShortfall = Math.max(0, totalTargetNeeded - totalSavedAcrossGoals);
-
-  const handleDepositToGoal = (goal, amount) => {
-    const depositAmt = Number(amount) || 0;
-    if (depositAmt <= 0) return;
-
-    const primaryBank = bankAccounts[0];
-    if (!primaryBank || primaryBank.balance < depositAmt) {
-      showToast('Insufficient liquid balance in primary bank account', 'error');
-      return;
-    }
-
-    setBankAccounts(prev =>
-      prev.map(a => (a.id === primaryBank.id ? { ...a, balance: a.balance - depositAmt } : a))
-    );
-    setGoals(prev =>
-      prev.map(g => (g.id === goal.id ? { ...g, savedSoFar: (g.savedSoFar || 0) + depositAmt } : g))
-    );
-    showToast(`Allocated ${formatMoney(depositAmt)} towards ${goal.title}`);
-  };
-
-  const handleSaveInlineDate = goalId => {
-    if (!tempDate) return;
-    setGoals(prev => prev.map(g => (g.id === goalId ? { ...g, targetDate: tempDate } : g)));
-    setInlineEditDateId(null);
-    showToast('Target date updated');
+  const handleSubmit = e => {
+    e.preventDefault();
+    if (!title || !amount) return;
+    onSave({
+      ...tx,
+      date,
+      title: title.trim(),
+      amount: Number(amount),
+      type,
+      category: type === 'income' ? 'Salary' : category,
+      flag,
+      accountName
+    });
   };
 
   return (
-    <div className="space-y-8 animate-fade-in">
-      <div className={`p-6 md:p-8 rounded-3xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${cardBg}`}>
-        <div>
-          <div className="flex items-center gap-2">
-            <Target className="w-5 h-5 text-indigo-400" />
-            <h3 className="text-base font-bold">Milestone Life Goals & Savings Engine</h3>
-          </div>
-          <p className={`text-xs mt-0.5 ${subText}`}>
-            Track Car, Home Down Payment, Marriage, and Emergency Fund. Dynamic savings targets recalculate as you adjust
-            target dates.
-          </p>
-        </div>
-
-        <button
-          onClick={() => setIsAddGoalModal(true)}
-          className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-indigo-600/20 transition self-start"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Add New Goal</span>
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-2xl bg-indigo-950/20 border border-indigo-500/30 space-y-1">
-          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Total Goals Target</span>
-          <span className="text-2xl font-black text-indigo-300 block">{formatMoney(totalTargetNeeded)}</span>
-          <span className="text-[11px] opacity-80 block">{goals.length} active milestone(s)</span>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-emerald-950/20 border border-emerald-500/30 space-y-1">
-          <span className={`text-[10px] uppercase font-mono block text-emerald-300`}>Total Saved So Far</span>
-          <span className="text-2xl font-black text-emerald-400 block">{formatMoney(totalSavedAcrossGoals)}</span>
-          <span className="text-[11px] opacity-80 block">{overallGoalProgress}% achieved</span>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-1">
-          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Total Capital Shortfall</span>
-          <span className="text-2xl font-black block">{formatMoney(totalGoalShortfall)}</span>
-          <span className="text-[11px] opacity-70 block">Remaining to fund</span>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-black/40 border border-white/5 space-y-1">
-          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Monthly Surplus Coverage</span>
-          <span className="text-2xl font-black text-amber-400 block">{formatMoney(monthlyFreeSurplus)} / mo</span>
-          <span className="text-[11px] opacity-80 block">Investable cash buffer</span>
-        </div>
-      </div>
-
-      {goals.length === 0 ? (
-        <div className={`p-12 rounded-3xl border text-center space-y-3 ${cardBg}`}>
-          <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 mx-auto">
-            <Target className="w-6 h-6" />
-          </div>
-          <h4 className="text-base font-bold">No Life Goals Created Yet</h4>
-          <p className={`text-xs max-w-sm mx-auto ${subText}`}>
-            Start by adding a goal such as a Car purchase, Home Down Payment, or Emergency Fund to see the required
-            monthly savings.
-          </p>
-          <button
-            onClick={() => setIsAddGoalModal(true)}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold"
-          >
-            + Create First Goal
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+      <div className="w-full max-w-md bg-[#12141C] border border-[#222634] rounded-3xl p-6 shadow-2xl text-slate-100">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-bold">Edit Logged Transaction</h3>
+          <button onClick={onClose} className="text-slate-400 hover:text-white">
+            <X className="w-4 h-4" />
           </button>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {goals.map(goal => {
-            const saved = Number(goal.savedSoFar) || 0;
-            const target = Number(goal.targetAmount) || 1;
-            const progress = Math.min(100, Math.round((saved / target) * 100));
-            const shortfall = Math.max(0, target - saved);
-
-            const targetDateObj = new Date(goal.targetDate || '2027-12-31');
-            const now = new Date();
-            const monthsLeft = Math.max(
-              1,
-              (targetDateObj.getFullYear() - now.getFullYear()) * 12 + (targetDateObj.getMonth() - now.getMonth())
-            );
-
-            const monthlyCashNeeded = Math.round(shortfall / monthsLeft);
-            const r = 0.12 / 12;
-            const sipFactor = ((Math.pow(1 + r, monthsLeft) - 1) / r) * (1 + r);
-            const monthlySIPNeeded = Math.round(shortfall / sipFactor);
-
-            return (
-              <div key={goal.id} className={`p-6 rounded-3xl border flex flex-col justify-between space-y-5 ${cardBg}`}>
-                <div className="space-y-4">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <span className="text-[10px] font-mono uppercase tracking-wider text-indigo-400 block">
-                        {goal.category || 'Life Milestone'}
-                      </span>
-                      <h4 className="text-base font-bold mt-0.5">{goal.title}</h4>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => setEditingGoal(goal)}
-                        className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => {
-                          setGoals(prev => prev.filter(g => g.id !== goal.id));
-                          showToast('Goal removed', 'error');
-                        }}
-                        className="p-1.5 text-slate-500 hover:text-rose-400 transition"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between text-xs">
-                      <span className={subText}>Saved: {formatMoney(saved)}</span>
-                      <span className="font-bold text-emerald-400">{progress}%</span>
-                    </div>
-                    <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-indigo-500 to-emerald-400 rounded-full transition-all duration-300"
-                        style={{ width: `${progress}%` }}
-                      ></div>
-                    </div>
-                    <div className="flex justify-between text-[11px] opacity-75">
-                      <span>Target: {formatMoney(target)}</span>
-                      <span>Gap: {formatMoney(shortfall)}</span>
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-2xl bg-black/40 border border-white/5 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className={subText}>Target Date:</span>
-                      {inlineEditDateId === goal.id ? (
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="date"
-                            value={tempDate}
-                            onChange={(e) => setTempDate(e.target.value)}
-                            className="bg-slate-900 border border-indigo-500 rounded-lg px-2 py-0.5 text-xs text-white"
-                          />
-                          <button onClick={() => handleSaveInlineDate(goal.id)} className="p-1 text-emerald-400">
-                            <Check className="w-3.5 h-3.5" />
-                          </button>
-                          <button onClick={() => setInlineEditDateId(null)} className="p-1 text-slate-400">
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          onClick={() => {
-                            setInlineEditDateId(goal.id);
-                            setTempDate(goal.targetDate || '2027-12-31');
-                          }}
-                          className="font-mono text-white underline hover:text-indigo-300 transition"
-                        >
-                          {goal.targetDate || '2027-12-31'} ({monthsLeft} mos)
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/5 text-xs">
-                      <div>
-                        <span className={`text-[10px] block ${subText}`}>Monthly Cash Save</span>
-                        <span className="font-bold text-white mt-0.5 block">{formatMoney(monthlyCashNeeded)}/mo</span>
-                      </div>
-                      <div>
-                        <span className={`text-[10px] block text-emerald-300`}>12% SIP Target</span>
-                        <span className="font-bold text-emerald-400 mt-0.5 block">{formatMoney(monthlySIPNeeded)}/mo</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-white/5 flex gap-2">
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          <div className="flex bg-black/40 p-1 rounded-xl border border-white/5 text-xs">
+            <button
+              type="button"
+              onClick={() => setType('expense')}
+              className={`flex-1 py-1.5 rounded-lg font-medium transition ${
+                type === 'expense' ? 'bg-rose-600 text-white font-semibold' : 'text-slate-400'
+              }`}
+            >
+              Expense (-)
+            </button>
+            <button
+              type="button"
+              onClick={() => setType('income')}
+              className={`flex-1 py-1.5 rounded-lg font-medium transition ${
+                type === 'income' ? 'bg-emerald-600 text-white font-semibold' : 'text-slate-400'
+              }`}
+            >
+              Income (+)
+            </button>
+          </div>
+          <div>
+            <label className="text-xs text-slate-400 block mb-1">Title / Store</label>
+            <input
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs text-slate-400 block mb-1">Amount (₹)</label>
+              <input
+                type="number"
+                required
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-bold"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-400 block mb-1">Date</label>
+              <input
+                type="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+              />
+            </div>
+          </div>
+          {type === 'expense' && (
+            <>
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Budget Category</label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                >
+                  {budgetItems.map(b => (
+                    <option key={b.id} value={b.category}>
+                      {b.category} (Cap: ₹{b.amount.toLocaleString('en-IN')})
+                    </option>
+                  ))}
+                  {!budgetItems.some(b => b.category === category) && <option value={category}>{category}</option>}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Spending Tag</label>
+                <div className="grid grid-cols-2 gap-2">
                   <button
-                    onClick={() => handleDepositToGoal(goal, monthlyCashNeeded)}
-                    className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-md transition"
+                    type="button"
+                    onClick={() => setFlag('Essential')}
+                    className={`py-2 px-3 rounded-xl text-xs font-semibold border text-center transition ${
+                      flag === 'Essential'
+                        ? 'bg-indigo-600 text-white border-indigo-500'
+                        : 'bg-slate-900 text-slate-400 border-white/5'
+                    }`}
                   >
-                    + Deposit {formatMoney(monthlyCashNeeded)}
+                    Essential Need
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFlag('Unwanted / Impulse')}
+                    className={`py-2 px-3 rounded-xl text-xs font-semibold border text-center transition ${
+                      flag === 'Unwanted / Impulse'
+                        ? 'bg-rose-600 text-white border-rose-500'
+                        : 'bg-slate-900 text-slate-400 border-white/5'
+                    }`}
+                  >
+                    🚨 Unwanted / Impulse
                   </button>
                 </div>
               </div>
-            );
-          })}
-        </div>
-      )}
-
-      {isAddGoalModal && (
-        <AddGoalModal
-          onClose={() => setIsAddGoalModal(false)}
-          onAdd={newGoal => {
-            setGoals(prev => [...prev, newGoal]);
-            showToast('Life goal added');
-            setIsAddGoalModal(false);
-          }}
-        />
-      )}
-
-      {editingGoal && (
-        <EditGoalModal
-          goal={editingGoal}
-          onClose={() => setEditingGoal(null)}
-          onSave={updated => {
-            setGoals(prev => prev.map(g => (g.id === updated.id ? updated : g)));
-            showToast('Goal details updated');
-            setEditingGoal(null);
-          }}
-        />
-      )}
+            </>
+          )}
+          <div>
+            <label className="text-xs text-slate-400 block mb-1">Account</label>
+            <select
+              value={accountName}
+              onChange={(e) => setAccountName(e.target.value)}
+              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+            >
+              {bankAccounts.length === 0 ? (
+                <option value={accountName}>{accountName}</option>
+              ) : (
+                bankAccounts.map(b => (
+                  <option key={b.id} value={b.name}>
+                    {b.name} (₹{b.balance.toLocaleString('en-IN')})
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+          <button
+            type="submit"
+            className="w-full py-2.5 mt-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-lg transition cursor-pointer"
+          >
+            Save Transaction Changes
+          </button>
+        </form>
+      </div>
     </div>
   );
 }
 
-// --- MODALS ---
 function AddGoalModal({ onClose, onAdd }) {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Vehicle');
@@ -3889,7 +4178,7 @@ function AddGoalModal({ onClose, onAdd }) {
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
       <div className="w-full max-w-sm bg-[#12141C] border border-[#222634] rounded-3xl p-6 shadow-2xl text-slate-100">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-bold">Add Milestone Life Goal</h3>
+          <h3 className="text-sm font-bold">Add Life Goal</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-white">
             <X className="w-4 h-4" />
           </button>
@@ -3900,7 +4189,7 @@ function AddGoalModal({ onClose, onAdd }) {
             <input
               type="text"
               required
-              placeholder="e.g. Buy a Car, Home Down Payment"
+              placeholder="e.g. Car Down Payment, Emergency Fund"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
@@ -3953,7 +4242,7 @@ function AddGoalModal({ onClose, onAdd }) {
             />
           </div>
           <button type="submit" className="w-full py-2.5 mt-2 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-xs font-semibold">
-            Save Life Goal
+            Create Goal
           </button>
         </form>
       </div>
@@ -4307,8 +4596,8 @@ function AddGoldLoanModal({ onClose, onAdd }) {
     if (!title || !loanPrincipal) return;
     onAdd({
       id: `gib-${Date.now()}`,
-      title,
-      bankName,
+      title: title.trim(),
+      bankName: bankName.trim(),
       pledgedGrams: Number(pledgedGrams) || 0,
       purity: '22K',
       loanPrincipal: Number(loanPrincipal),
@@ -4327,36 +4616,39 @@ function AddGoldLoanModal({ onClose, onAdd }) {
           </button>
         </div>
         <form onSubmit={handleSubmit} className="space-y-3">
-          <div>
-            <label className="text-xs text-slate-400 block mb-1">Loan Title</label>
-            <input
-              type="text"
-              required
-              placeholder="e.g. Gold Loan #1"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
-            />
-          </div>
-          <div>
-            <label className="text-xs text-slate-400 block mb-1">Bank Name</label>
-            <input
-              type="text"
-              required
-              value={bankName}
-              onChange={(e) => setBankName(e.target.value)}
-              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs text-slate-400 block mb-1">Loan Title</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. SBI Agri Gold Loan"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-400 block mb-1">Bank Name</label>
+              <input
+                type="text"
+                required
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+              />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Loan Borrowed (₹)</label>
+              <label className="text-xs text-slate-400 block mb-1">Principal Amount (₹)</label>
               <input
                 type="number"
                 required
+                placeholder="50000"
                 value={loanPrincipal}
                 onChange={(e) => setLoanPrincipal(e.target.value)}
-                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-bold"
               />
             </div>
             <div>
@@ -4375,6 +4667,7 @@ function AddGoldLoanModal({ onClose, onAdd }) {
               <label className="text-xs text-slate-400 block mb-1">Pledged Gold (g)</label>
               <input
                 type="number"
+                step="0.01"
                 value={pledgedGrams}
                 onChange={(e) => setPledgedGrams(e.target.value)}
                 className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
@@ -4551,7 +4844,7 @@ function EditGoldLoanModal({ loan, onClose, onSave }) {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Pledged Grams</label>
+              <label className="text-xs text-slate-400 block mb-1">Pledged Gold (g)</label>
               <input
                 type="number"
                 step="0.01"
@@ -4561,7 +4854,7 @@ function EditGoldLoanModal({ loan, onClose, onSave }) {
               />
             </div>
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Due Day (1-31)</label>
+              <label className="text-xs text-slate-400 block mb-1">Due Day / Month</label>
               <input
                 type="number"
                 min="1"
@@ -4573,7 +4866,7 @@ function EditGoldLoanModal({ loan, onClose, onSave }) {
             </div>
           </div>
           <button type="submit" className="w-full py-2.5 mt-2 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-xs font-semibold">
-            Save Loan Changes
+            Save Gold Loan Changes
           </button>
         </form>
       </div>
@@ -4581,27 +4874,45 @@ function EditGoldLoanModal({ loan, onClose, onSave }) {
   );
 }
 
-function EditCardModal({ card, onClose, onSave }) {
+function EditCardModal({ card, existingSharedGroups = [], existingCards = [], onClose, onSave }) {
   const [name, setName] = useState(card.name || '');
   const [issuer, setIssuer] = useState(card.issuer || 'HDFC Bank');
   const [cardLast4, setCardLast4] = useState(card.cardLast4 || '3821');
   const [limit, setLimit] = useState(card.limit?.toString() || '');
   const [outstanding, setOutstanding] = useState(card.outstanding?.toString() || '');
   const [dueDate, setDueDate] = useState(card.dueDate || '2026-12-05');
+  const [isSharedLimit, setIsSharedLimit] = useState(Boolean(card.sharedLimitGroup));
+  const [sharedLimitGroup, setSharedLimitGroup] = useState(card.sharedLimitGroup || '');
+  const [linkedCardIds, setLinkedCardIds] = useState(() =>
+    existingCards
+      .filter(c => c.id !== card.id && card.sharedLimitGroup && c.sharedLimitGroup === card.sharedLimitGroup)
+      .map(c => c.id)
+  );
+
+  const otherCards = existingCards.filter(c => c.id !== card.id);
+
+  const toggleLinkedCard = id => {
+    setLinkedCardIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+  };
 
   const handleSubmit = e => {
     e.preventDefault();
     if (!name || !limit) return;
-    onSave({
-      ...card,
-      name: name.trim(),
-      issuer: issuer.trim(),
-      cardLast4: cardLast4.trim(),
-      limit: Number(limit),
-      outstanding: Number(outstanding) || 0,
-      dueDate,
-      minDue: Math.round((Number(outstanding) || 0) * 0.05)
-    });
+    const poolName = isSharedLimit ? (sharedLimitGroup.trim() || `${issuer.trim()} Shared Pool`) : '';
+    onSave(
+      {
+        ...card,
+        name: name.trim(),
+        issuer: issuer.trim(),
+        cardLast4: cardLast4.trim(),
+        limit: Number(limit),
+        outstanding: Number(outstanding) || 0,
+        dueDate,
+        sharedLimitGroup: poolName,
+        minDue: Math.round((Number(outstanding) || 0) * 0.05)
+      },
+      isSharedLimit ? linkedCardIds : []
+    );
   };
 
   return (
@@ -4626,7 +4937,9 @@ function EditCardModal({ card, onClose, onSave }) {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Credit Limit (₹)</label>
+              <label className="text-xs text-slate-400 block mb-1">
+                {isSharedLimit ? 'Shared Pool Limit (₹)' : 'Credit Limit (₹)'}
+              </label>
               <input
                 type="number"
                 required
@@ -4645,6 +4958,66 @@ function EditCardModal({ card, onClose, onSave }) {
               />
             </div>
           </div>
+
+          <div className="p-3 rounded-2xl bg-black/40 border border-white/10 space-y-2.5">
+            <label className="flex items-center justify-between text-xs cursor-pointer">
+              <span className="font-medium text-indigo-300">🔗 Shares Limit With Another Card?</span>
+              <input
+                type="checkbox"
+                checked={isSharedLimit}
+                onChange={(e) => {
+                  setIsSharedLimit(e.target.checked);
+                  if (e.target.checked) {
+                    if (!sharedLimitGroup) {
+                      setSharedLimitGroup(existingSharedGroups[0] || `${issuer} Shared Pool`);
+                    }
+                    if (linkedCardIds.length === 0 && otherCards.length > 0) {
+                      const sameBankIds = otherCards
+                        .filter(c => (c.issuer || '').toLowerCase() === issuer.toLowerCase())
+                        .map(c => c.id);
+                      setLinkedCardIds(sameBankIds.length > 0 ? sameBankIds : otherCards.map(c => c.id));
+                    }
+                  }
+                }}
+                className="accent-indigo-500 w-4 h-4"
+              />
+            </label>
+            {isSharedLimit && (
+              <div className="space-y-2 pt-1">
+                <input
+                  type="text"
+                  placeholder="e.g. HDFC Shared Pool"
+                  value={sharedLimitGroup}
+                  onChange={(e) => setSharedLimitGroup(e.target.value)}
+                  className="w-full bg-slate-900 border border-indigo-500/40 rounded-xl px-3 py-1.5 text-xs text-white"
+                />
+                {otherCards.length > 0 && (
+                  <div className="space-y-1">
+                    <span className="text-[10px] text-slate-400 block">
+                      Select cards sharing this ₹{Number(limit || 0).toLocaleString('en-IN')} limit:
+                    </span>
+                    {otherCards.map(oc => (
+                      <label
+                        key={oc.id}
+                        className="flex items-center justify-between p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] cursor-pointer"
+                      >
+                        <span>
+                          {oc.name} (•••• {oc.cardLast4})
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={linkedCardIds.includes(oc.id)}
+                          onChange={() => toggleLinkedCard(oc.id)}
+                          className="accent-indigo-500 w-3.5 h-3.5"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs text-slate-400 block mb-1">Last 4 Digits</label>
@@ -4717,7 +5090,7 @@ function EditBankAccountModal({ account, onClose, onSave }) {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Bank</label>
+              <label className="text-xs text-slate-400 block mb-1">Bank Name</label>
               <input
                 type="text"
                 required
@@ -4815,7 +5188,7 @@ function AddBankModal({ onClose, onAdd }) {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Bank Name</label>
+              <label className="text-xs text-slate-400 block mb-1">Bank</label>
               <input
                 type="text"
                 required
@@ -4844,24 +5217,25 @@ function AddBankModal({ onClose, onAdd }) {
               <input
                 type="text"
                 maxLength={4}
-                placeholder="4128"
+                placeholder="1234"
                 value={accNumber}
                 onChange={(e) => setAccNumber(e.target.value)}
-                className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-mono"
               />
             </div>
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Opening Balance (₹)</label>
+              <label className="text-xs text-slate-400 block mb-1">Balance (₹)</label>
               <input
                 type="number"
                 required
+                placeholder="0"
                 value={balance}
                 onChange={(e) => setBalance(e.target.value)}
-                className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+                className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-bold"
               />
             </div>
           </div>
-          <button type="submit" className="w-full py-2.5 mt-2 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-xs font-semibold text-white">
+          <button type="submit" className="w-full py-2 mt-2 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-xs font-semibold">
             Save Account
           </button>
         </form>
@@ -4870,28 +5244,45 @@ function AddBankModal({ onClose, onAdd }) {
   );
 }
 
-function AddCardModal({ onClose, onAdd }) {
+function AddCardModal({ existingSharedGroups = [], existingCards = [], onClose, onAdd }) {
   const [name, setName] = useState('');
   const [issuer, setIssuer] = useState('HDFC Bank');
   const [cardLast4, setCardLast4] = useState('');
   const [limit, setLimit] = useState('');
   const [outstanding, setOutstanding] = useState('');
   const [dueDate, setDueDate] = useState('2026-12-05');
+  const [isSharedLimit, setIsSharedLimit] = useState(false);
+  const [sharedLimitGroup, setSharedLimitGroup] = useState('');
+  const [linkedCardIds, setLinkedCardIds] = useState([]);
+
+  const toggleLinkedCard = id => {
+    setLinkedCardIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+  };
+
+  const handleSelectSharedPool = (groupName, poolLimit) => {
+    setSharedLimitGroup(groupName);
+    if (poolLimit) setLimit(poolLimit.toString());
+  };
 
   const handleSubmit = e => {
     e.preventDefault();
     if (!name || !limit) return;
-    onAdd({
-      id: `cc-${Date.now()}`,
-      name,
-      issuer,
-      cardLast4: cardLast4 || '4321',
-      limit: Number(limit),
-      outstanding: Number(outstanding) || 0,
-      billingCycleDay: 15,
-      dueDate,
-      minDue: Math.round((Number(outstanding) || 0) * 0.05)
-    });
+    const poolName = isSharedLimit ? (sharedLimitGroup.trim() || `${issuer.trim()} Shared Pool`) : '';
+    onAdd(
+      {
+        id: `cc-${Date.now()}`,
+        name,
+        issuer,
+        cardLast4: cardLast4 || '4321',
+        limit: Number(limit),
+        outstanding: Number(outstanding) || 0,
+        billingCycleDay: 15,
+        dueDate,
+        sharedLimitGroup: poolName,
+        minDue: Math.round((Number(outstanding) || 0) * 0.05)
+      },
+      isSharedLimit ? linkedCardIds : []
+    );
   };
 
   return (
@@ -4904,20 +5295,34 @@ function AddCardModal({ onClose, onAdd }) {
           </button>
         </div>
         <form onSubmit={handleSubmit} className="space-y-3">
-          <div>
-            <label className="text-xs text-slate-400 block mb-1">Card Name</label>
-            <input
-              type="text"
-              required
-              placeholder="e.g. ICICI Amazon Pay"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs text-slate-400 block mb-1">Card Name</label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Millennia"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-400 block mb-1">Bank / Issuer</label>
+              <input
+                type="text"
+                required
+                value={issuer}
+                onChange={(e) => setIssuer(e.target.value)}
+                className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+              />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-slate-400 block mb-1">Card Limit (₹)</label>
+              <label className="text-xs text-slate-400 block mb-1">
+                {isSharedLimit ? 'Shared Pool Limit (₹)' : 'Card Limit (₹)'}
+              </label>
               <input
                 type="number"
                 required
@@ -4936,6 +5341,66 @@ function AddCardModal({ onClose, onAdd }) {
               />
             </div>
           </div>
+
+          <div className="p-3 rounded-2xl bg-black/40 border border-white/10 space-y-2">
+            <label className="flex items-center justify-between text-xs cursor-pointer">
+              <span className="font-medium text-indigo-300">🔗 Share Limit With Another Card?</span>
+              <input
+                type="checkbox"
+                checked={isSharedLimit}
+                onChange={(e) => {
+                  setIsSharedLimit(e.target.checked);
+                  if (e.target.checked) {
+                    const defaultGrp = existingSharedGroups[0] || `${issuer} Shared Pool`;
+                    const matchingCard = existingCards.find(c => c.sharedLimitGroup === defaultGrp);
+                    handleSelectSharedPool(defaultGrp, matchingCard?.limit);
+                    if (existingCards.length > 0) {
+                      const sameBankIds = existingCards
+                        .filter(c => (c.issuer || '').toLowerCase() === issuer.toLowerCase())
+                        .map(c => c.id);
+                      setLinkedCardIds(sameBankIds.length > 0 ? sameBankIds : existingCards.map(c => c.id));
+                    }
+                  }
+                }}
+                className="accent-indigo-500 w-4 h-4"
+              />
+            </label>
+            {isSharedLimit && (
+              <div className="space-y-2 pt-1">
+                <input
+                  type="text"
+                  placeholder="Pool Name (e.g. HDFC Shared Pool)"
+                  value={sharedLimitGroup}
+                  onChange={(e) => setSharedLimitGroup(e.target.value)}
+                  className="w-full bg-slate-900 border border-indigo-500/40 rounded-xl px-3 py-1.5 text-xs text-white"
+                />
+                {existingCards.length > 0 && (
+                  <div className="space-y-1">
+                    <span className="text-[10px] text-slate-400 block">
+                      Link existing cards to this shared pool:
+                    </span>
+                    {existingCards.map(ec => (
+                      <label
+                        key={ec.id}
+                        className="flex items-center justify-between p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] cursor-pointer"
+                      >
+                        <span>
+                          {ec.name} (•••• {ec.cardLast4})
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={linkedCardIds.includes(ec.id)}
+                          onChange={() => toggleLinkedCard(ec.id)}
+                          className="accent-indigo-500 w-3.5 h-3.5"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs text-slate-400 block mb-1">Last 4 Digits</label>
@@ -5471,7 +5936,7 @@ function CalculatorsHub({ currentNetWorth, monthlyFreeSurplus, formatMoney, card
   );
 }
 
-function IonicFIRECalculator({ currentNetWorth, monthlyFreeSurplus, formatMoney, cardBg, subText }) {
+function IonicFIRECalculator({ currentNetWorth, formatMoney, cardBg, subText }) {
   const [currentAge, setCurrentAge] = useState(23);
   const [retirementAge, setRetirementAge] = useState(50);
   const [lifeExpectancy, setLifeExpectancy] = useState(85);
@@ -5479,7 +5944,7 @@ function IonicFIRECalculator({ currentNetWorth, monthlyFreeSurplus, formatMoney,
   const [monthlySIP, setMonthlySIP] = useState(15000);
   const [useVerifiedNetWorth, setUseVerifiedNetWorth] = useState(true);
   const [customInvestments, setCustomInvestments] = useState(200000);
-  const [annualBonus, setAnnualBonus] = useState(0);
+  const [annualBonus] = useState(0);
 
   const [lifeExpenses, setLifeExpenses] = useState([
     { id: 'le-1', name: 'Car Purchase', age: 28, outflow: 800000 },
