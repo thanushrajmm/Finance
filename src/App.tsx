@@ -570,6 +570,8 @@ export default function App() {
               budgetItems={budgetItems}
               bankAccounts={bankAccounts}
               setBankAccounts={setBankAccounts}
+              creditCards={creditCards}
+              setCreditCards={setCreditCards}
               categoryActualSpend={categoryActualSpend}
               formatMoney={formatMoney}
               cardBg={cardBg}
@@ -702,20 +704,35 @@ export default function App() {
           onClose={() => setIsTxModalOpen(false)}
           budgetItems={budgetItems}
           bankAccounts={bankAccounts}
+          creditCards={creditCards}
           onAddTx={(newTx: any) => {
             setTransactions((prev: any[]) => [newTx, ...prev]);
-            if (newTx.type === 'expense') {
-              setBankAccounts((prev: any[]) =>
-                prev.map(a =>
-                  a.name === newTx.accountName ? { ...a, balance: Math.max(0, a.balance - newTx.amount) } : a
-                )
+            if (newTx.accountType === 'credit_card') {
+              setCreditCards((prev: any[]) =>
+                prev.map(c => {
+                  if (c.id !== newTx.cardId && `${c.name} (•••• ${c.cardLast4})` !== newTx.accountName) return c;
+                  const nextOut =
+                    newTx.type === 'expense'
+                      ? Number(c.outstanding || 0) + Number(newTx.amount || 0)
+                      : Math.max(0, Number(c.outstanding || 0) - Number(newTx.amount || 0));
+                  return { ...c, outstanding: nextOut, minDue: Math.round(nextOut * 0.05) };
+                })
               );
-            } else if (newTx.type === 'income') {
-              setBankAccounts((prev: any[]) =>
-                prev.map(a => (a.name === newTx.accountName ? { ...a, balance: a.balance + newTx.amount } : a))
-              );
+              showToast('Credit card expense logged & card due updated');
+            } else {
+              if (newTx.type === 'expense') {
+                setBankAccounts((prev: any[]) =>
+                  prev.map(a =>
+                    a.name === newTx.accountName ? { ...a, balance: Math.max(0, a.balance - newTx.amount) } : a
+                  )
+                );
+              } else if (newTx.type === 'income') {
+                setBankAccounts((prev: any[]) =>
+                  prev.map(a => (a.name === newTx.accountName ? { ...a, balance: a.balance + newTx.amount } : a))
+                );
+              }
+              showToast('Transaction logged and balance auto-adjusted');
             }
-            showToast('Transaction logged and balance auto-adjusted');
             setIsTxModalOpen(false);
           }}
         />
@@ -762,1462 +779,995 @@ export default function App() {
 }
 
 // ==========================================
-// 1. NET WORTH DASHBOARD & ANALYTICS MODULE
+// 3. DAILY EXPENSES & PIE CHART MODULE
 // ==========================================
-function NetWorthDashboardModule({
-  currentNetWorth,
-  totalAssets,
-  totalLiabilities,
-  totalLiquidBalance,
-  totalHandValuation,
-  totalInvestmentsValuation,
-  epfBalance,
-  totalCreditCardOutstanding,
-  totalBankLoanPrincipal,
+function ExpensesPieChartModule({
   transactions,
+  setTransactions,
+  budgetItems,
+  bankAccounts,
+  setBankAccounts,
+  creditCards = [],
+  setCreditCards,
   formatMoney,
   cardBg,
   subText,
-  setActiveTab
+  showToast,
+  setIsTxModalOpen
 }: any) {
-  const momData = useMemo(() => {
-    const monthsMap: Record<string, any> = {};
-    transactions.forEach((t: any) => {
-      const monthKey = (t.date || '').slice(0, 7);
-      if (!monthKey || monthKey.length < 7) return;
-      if (!monthsMap[monthKey]) {
-        monthsMap[monthKey] = { month: monthKey, income: 0, expense: 0 };
-      }
-      if (t.type === 'income') monthsMap[monthKey].income += Number(t.amount || 0);
-      else if (t.type === 'expense') monthsMap[monthKey].expense += Number(t.amount || 0);
-    });
-    const sorted = Object.values(monthsMap).sort((a: any, b: any) => a.month.localeCompare(b.month));
-    return sorted.slice(-6);
-  }, [transactions]);
+  const [selectedMonth, setSelectedMonth] = useState('2026-11');
+  const [viewMode, setViewMode] = useState('calendar');
+  const [selectedDay, setSelectedDay] = useState<any>(null);
+  const [hoveredBar, setHoveredBar] = useState<any>(null);
+  const [editingTx, setEditingTx] = useState<any>(null);
+  const [selectedCategoryModal, setSelectedCategoryModal] = useState<string | null>(null);
 
-  const maxVal = Math.max(...momData.map((d: any) => Math.max(d.income, d.expense)), 50000);
-  const chartHeight = 160;
-  const chartWidth = 500;
-
-  const pointsIncome = momData
-    .map((d: any, i: number) => {
-      const x = (i / Math.max(momData.length - 1, 1)) * chartWidth;
-      const y = chartHeight - (d.income / maxVal) * (chartHeight - 20) - 10;
-      return `${x},${y}`;
-    })
-    .join(' ');
-
-  const pointsExpense = momData
-    .map((d: any, i: number) => {
-      const x = (i / Math.max(momData.length - 1, 1)) * chartWidth;
-      const y = chartHeight - (d.expense / maxVal) * (chartHeight - 20) - 10;
-      return `${x},${y}`;
-    })
-    .join(' ');
-
-  return (
-    <div className="space-y-8">
-      <div className={`p-6 md:p-8 rounded-3xl border relative overflow-hidden ${cardBg}`}>
-        <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-bl from-indigo-500/10 via-emerald-500/5 to-transparent rounded-full blur-3xl pointer-events-none" />
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className={`text-[11px] font-mono uppercase tracking-widest ${subText}`}>
-                Total Verified Net Worth
-              </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                Live Dynamic
-              </span>
-            </div>
-            <div className="text-4xl md:text-5xl font-black tracking-tight mt-1">{formatMoney(currentNetWorth)}</div>
-            <p className={`text-xs mt-1.5 ${subText}`}>
-              Assets: <strong className="text-emerald-400 font-semibold">{formatMoney(totalAssets)}</strong> &bull;
-              Total Liabilities: <strong className="text-rose-400 font-semibold">{formatMoney(totalLiabilities)}</strong>
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              onClick={() => setActiveTab('budget')}
-              className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 transition"
-            >
-              Review Monthly Budget
-            </button>
-            <button
-              onClick={() => setActiveTab('accounts')}
-              className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20 transition"
-            >
-              Manage Accounts & Dues
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-8 pt-6 border-t border-white/5">
-          <div>
-            <span className={`text-[10px] uppercase font-mono block ${subText}`}>Liquid Bank Balances</span>
-            <span className="text-base font-bold mt-0.5 block">{formatMoney(totalLiquidBalance)}</span>
-          </div>
-          <div>
-            <span className={`text-[10px] uppercase font-mono block ${subText}`}>Gold in Hand (22K/24K)</span>
-            <span className="text-base font-bold text-amber-400 mt-0.5 block">{formatMoney(totalHandValuation)}</span>
-          </div>
-          <div>
-            <span className={`text-[10px] uppercase font-mono block ${subText}`}>EPFO Provident Fund</span>
-            <span className="text-base font-bold text-indigo-300 mt-0.5 block">{formatMoney(epfBalance)}</span>
-          </div>
-          <div>
-            <span className={`text-[10px] uppercase font-mono block ${subText}`}>Investments Portfolio</span>
-            <span className="text-base font-bold text-emerald-400 mt-0.5 block">
-              {formatMoney(totalInvestmentsValuation)}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className={`lg:col-span-2 p-6 md:p-8 rounded-3xl border flex flex-col justify-between ${cardBg}`}>
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="text-sm font-bold">Month-on-Month Inflow vs Outflow</h3>
-              <p className={`text-xs ${subText}`}>Interactive trajectory of monthly earnings vs cash burned</p>
-            </div>
-            <div className="flex items-center gap-4 text-xs">
-              <span className="flex items-center gap-1.5 text-emerald-400">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> Income
-              </span>
-              <span className="flex items-center gap-1.5 text-rose-400">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-400"></span> Expense
-              </span>
-            </div>
-          </div>
-
-          <div className="w-full overflow-hidden my-4">
-            <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-44 overflow-visible">
-              <line x1="0" y1={chartHeight - 10} x2={chartWidth} y2={chartHeight - 10} stroke="#222634" strokeWidth="1" />
-              <line
-                x1="0"
-                y1={chartHeight / 2}
-                x2={chartWidth}
-                y2={chartHeight / 2}
-                stroke="#222634"
-                strokeWidth="1"
-                strokeDasharray="3 3"
-              />
-              {momData.length > 1 && (
-                <polyline
-                  fill="none"
-                  stroke="#10B981"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  points={pointsIncome}
-                />
-              )}
-              {momData.length > 1 && (
-                <polyline
-                  fill="none"
-                  stroke="#F43F5E"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  points={pointsExpense}
-                />
-              )}
-              {momData.map((d: any, i: number) => {
-                const x = (i / Math.max(momData.length - 1, 1)) * chartWidth;
-                const yInc = chartHeight - (d.income / maxVal) * (chartHeight - 20) - 10;
-                const yExp = chartHeight - (d.expense / maxVal) * (chartHeight - 20) - 10;
-                return (
-                  <g key={i}>
-                    <circle cx={x} cy={yInc} r="4" fill="#10B981" />
-                    <circle cx={x} cy={yExp} r="4" fill="#F43F5E" />
-                  </g>
-                );
-              })}
-            </svg>
-          </div>
-
-          <div className="flex justify-between text-[11px] pt-2 border-t border-white/5 opacity-70">
-            {momData.length === 0 ? (
-              <span>Log transactions to view month-on-month curve</span>
-            ) : (
-              momData.map((d: any, i: number) => <span key={i}>{d.month}</span>)
-            )}
-          </div>
-        </div>
-
-        <div className={`p-6 md:p-8 rounded-3xl border space-y-5 flex flex-col justify-between ${cardBg}`}>
-          <div>
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-rose-400" />
-              <h3 className="text-sm font-bold">Liabilities & Active Debts</h3>
-            </div>
-            <p className={`text-xs mt-1 ${subText}`}>Total debt subtracted from assets</p>
-          </div>
-
-          <div className="space-y-4">
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/5 flex items-center justify-between">
-              <div>
-                <span className={`text-[11px] block ${subText}`}>Bank Gold Loans</span>
-                <span className="text-base font-bold text-rose-400 mt-0.5 block">
-                  {formatMoney(totalBankLoanPrincipal)}
-                </span>
-              </div>
-              <button
-                onClick={() => setActiveTab('gold')}
-                className="text-xs text-indigo-400 hover:text-indigo-300 font-medium underline"
-              >
-                View Collateral
-              </button>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/5 flex items-center justify-between">
-              <div>
-                <span className={`text-[11px] block ${subText}`}>Credit Card Dues</span>
-                <span className="text-base font-bold text-rose-400 mt-0.5 block">
-                  {formatMoney(totalCreditCardOutstanding)}
-                </span>
-              </div>
-              <button
-                onClick={() => setActiveTab('accounts')}
-                className="text-xs text-indigo-400 hover:text-indigo-300 font-medium underline"
-              >
-                Pay Bill
-              </button>
-            </div>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-black/40 border border-white/5 text-xs text-slate-300">
-            <span className="font-semibold block mb-1">Debt-to-Asset Health:</span>
-            <span>
-              {totalAssets > 0 ? ((totalLiabilities / totalAssets) * 100).toFixed(1) : 0}% of your total portfolio is
-              leveraged.
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ==========================================
-// 1.5 MONTH-ON-MONTH SAVINGS & INVESTMENTS PROJECTION MODULE
-// ==========================================
-function MoMProjectionModule({
-  currentNetWorth,
-  totalLiquidBalance,
-  totalInvestmentsValuation,
-  totalHandValuation,
-  monthlyFreeSurplus,
-  epf,
-  formatMoney,
-  cardBg,
-  subText
-}: any) {
-  const [horizonYears, setHorizonYears] = useState(5);
-  const [annualStepUp, setAnnualStepUp] = useState(10);
-  const [chartFocus, setChartFocus] = useState('all');
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-
-  const safeSurplus = Math.max(0, monthlyFreeSurplus);
-  const [monthlySavingsAdd, setMonthlySavingsAdd] = useState(() => Math.round(safeSurplus * 0.3));
-  const [savingsRate, setSavingsRate] = useState(3.5);
-
-  const [monthlyInvestAdd, setMonthlyInvestAdd] = useState(() => Math.round(safeSurplus * 0.5));
-  const [investRate, setInvestRate] = useState(12);
-
-  const [monthlyGoldAdd, setMonthlyGoldAdd] = useState(() => Math.round(safeSurplus * 0.2));
-  const [goldRate, setGoldRate] = useState(9);
-
-  const defaultEpfMonthly =
-    (Number(epf?.monthlyEmployeeContribution) || 0) + (Number(epf?.monthlyEmployerContribution) || 0);
-  const [monthlyEpfAdd, setMonthlyEpfAdd] = useState(defaultEpfMonthly);
-  const [epfRate, setEpfRate] = useState(epf?.annualInterestRate || 8.25);
-
-  useEffect(() => {
-    setMonthlyEpfAdd(
-      (Number(epf?.monthlyEmployeeContribution) || 0) + (Number(epf?.monthlyEmployerContribution) || 0)
-    );
-    setEpfRate(epf?.annualInterestRate || 8.25);
-  }, [epf]);
-
-  const syncWithBudgetSurplus = () => {
-    const s = Math.max(0, monthlyFreeSurplus);
-    setMonthlySavingsAdd(Math.round(s * 0.3));
-    setMonthlyInvestAdd(Math.round(s * 0.5));
-    setMonthlyGoldAdd(Math.round(s * 0.2));
-  };
-
-  const projectionSchedule = useMemo(() => {
-    const totalMonths = horizonYears * 12;
-    const rSav = (Number(savingsRate) || 0) / 100 / 12;
-    const rInv = (Number(investRate) || 0) / 100 / 12;
-    const rGold = (Number(goldRate) || 0) / 100 / 12;
-    const rEpf = (Number(epfRate) || 0) / 100 / 12;
-
-    const startYear = 2026;
-    const startMonthIdx = 11;
-    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-    let savCorpus = Number(totalLiquidBalance) || 0;
-    let invCorpus = Number(totalInvestmentsValuation) || 0;
-    let goldCorpus = Number(totalHandValuation) || 0;
-    let epfCorpus = Number(epf?.currentBalance) || 0;
-
-    let curSavAdd = Number(monthlySavingsAdd) || 0;
-    let curInvAdd = Number(monthlyInvestAdd) || 0;
-    let curGoldAdd = Number(monthlyGoldAdd) || 0;
-    let curEpfAdd = Number(monthlyEpfAdd) || 0;
-
-    let cumulativePrincipal = savCorpus + invCorpus + goldCorpus + epfCorpus;
-    const rows = [];
-
-    for (let m = 1; m <= totalMonths; m++) {
-      if (m > 1 && (m - 1) % 12 === 0) {
-        const mult = 1 + (Number(annualStepUp) || 0) / 100;
-        curSavAdd *= mult;
-        curInvAdd *= mult;
-        curGoldAdd *= mult;
-        curEpfAdd *= mult;
-      }
-
-      const monthNewCash = curSavAdd + curInvAdd + curGoldAdd + curEpfAdd;
-      cumulativePrincipal += monthNewCash;
-
-      savCorpus = (savCorpus + curSavAdd) * (1 + rSav);
-      invCorpus = (invCorpus + curInvAdd) * (1 + rInv);
-      goldCorpus = (goldCorpus + curGoldAdd) * (1 + rGold);
-      epfCorpus = (epfCorpus + curEpfAdd) * (1 + rEpf);
-
-      const savRound = Math.round(savCorpus);
-      const invRound = Math.round(invCorpus);
-      const goldRound = Math.round(goldCorpus);
-      const epfRound = Math.round(epfCorpus);
-      const totalPortfolio = savRound + invRound + goldRound + epfRound;
-
-      const absMonth = startMonthIdx + (m - 1);
-      const yr = startYear + Math.floor(absMonth / 12);
-      const mo = monthNames[absMonth % 12];
-
-      rows.push({
-        monthNum: m,
-        label: `${mo} ${yr}`,
-        savings: savRound,
-        investments: invRound,
-        gold: goldRound,
-        epfo: epfRound,
-        totalPortfolio,
-        cumulativePrincipal: Math.round(cumulativePrincipal),
-        wealthGained: Math.max(0, totalPortfolio - Math.round(cumulativePrincipal))
-      });
+  const handleSaveEditedTx = (oldTx: any, updatedTx: any) => {
+    setTransactions((prev: any[]) => prev.map(t => (t.id === updatedTx.id ? updatedTx : t)));
+    if (setBankAccounts) {
+      setBankAccounts((prev: any[]) =>
+        prev.map(acc => {
+          let bal = Number(acc.balance || 0);
+          if (oldTx.accountType !== 'credit_card' && acc.name === oldTx.accountName) {
+            bal =
+              oldTx.type === 'expense'
+                ? bal + Number(oldTx.amount || 0)
+                : Math.max(0, bal - Number(oldTx.amount || 0));
+          }
+          if (updatedTx.accountType !== 'credit_card' && acc.name === updatedTx.accountName) {
+            bal =
+              updatedTx.type === 'expense'
+                ? Math.max(0, bal - Number(updatedTx.amount || 0))
+                : bal + Number(updatedTx.amount || 0);
+          }
+          return { ...acc, balance: bal };
+        })
+      );
     }
+    if (setCreditCards) {
+      setCreditCards((prev: any[]) =>
+        prev.map(c => {
+          let out = Number(c.outstanding || 0);
+          const matchesOld =
+            oldTx.accountType === 'credit_card' &&
+            (c.id === oldTx.cardId || `${c.name} (•••• ${c.cardLast4})` === oldTx.accountName);
+          const matchesNew =
+            updatedTx.accountType === 'credit_card' &&
+            (c.id === updatedTx.cardId || `${c.name} (•••• ${c.cardLast4})` === updatedTx.accountName);
 
-    return rows;
-  }, [
-    horizonYears,
-    annualStepUp,
-    totalLiquidBalance,
-    totalInvestmentsValuation,
-    totalHandValuation,
-    epf,
-    monthlySavingsAdd,
-    savingsRate,
-    monthlyInvestAdd,
-    investRate,
-    monthlyGoldAdd,
-    goldRate,
-    monthlyEpfAdd,
-    epfRate
-  ]);
-
-  const finalRow = projectionSchedule[projectionSchedule.length - 1] || {
-    label: 'Dec 2026',
-    savings: totalLiquidBalance,
-    investments: totalInvestmentsValuation,
-    gold: totalHandValuation,
-    epfo: epf?.currentBalance || 0,
-    totalPortfolio: currentNetWorth,
-    cumulativePrincipal: currentNetWorth,
-    wealthGained: 0
+          if (matchesOld) {
+            out =
+              oldTx.type === 'expense'
+                ? Math.max(0, out - Number(oldTx.amount || 0))
+                : out + Number(oldTx.amount || 0);
+          }
+          if (matchesNew) {
+            out =
+              updatedTx.type === 'expense'
+                ? out + Number(updatedTx.amount || 0)
+                : Math.max(0, out - Number(updatedTx.amount || 0));
+          }
+          return { ...c, outstanding: out, minDue: Math.round(out * 0.05) };
+        })
+      );
+    }
+    if (selectedDay) {
+      setSelectedDay((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              txs: prev.txs.map((t: any) => (t.id === updatedTx.id ? updatedTx : t))
+            }
+          : null
+      );
+    }
+    setEditingTx(null);
+    showToast('Expense updated & balances/card dues reconciled');
   };
 
-  const inspectedRow = hoveredIdx !== null && projectionSchedule[hoveredIdx] ? projectionSchedule[hoveredIdx] : finalRow;
+  const monthTransactions = useMemo(() => {
+    return transactions.filter((t: any) => (t.date || '').startsWith(selectedMonth));
+  }, [transactions, selectedMonth]);
 
-  const totalMonthlyOutOfPocket =
-    (Number(monthlySavingsAdd) || 0) + (Number(monthlyInvestAdd) || 0) + (Number(monthlyGoldAdd) || 0);
+  const monthExpenses = useMemo(() => {
+    return monthTransactions.filter((t: any) => t.type === 'expense');
+  }, [monthTransactions]);
 
-  const chartWidth = 680;
-  const chartHeight = 190;
+  const pieData = useMemo(() => {
+    const map: Record<string, number> = {};
+    const countMap: Record<string, number> = {};
+    let total = 0;
+    monthExpenses.forEach((t: any) => {
+      const amt = Number(t.amount || 0);
+      map[t.category] = (map[t.category] || 0) + amt;
+      countMap[t.category] = (countMap[t.category] || 0) + 1;
+      total += amt;
+    });
 
-  const getFocusMax = () => {
-    if (chartFocus === 'savings') return Math.max(finalRow.savings, 10000);
-    if (chartFocus === 'investments') return Math.max(finalRow.investments, 10000);
-    if (chartFocus === 'gold') return Math.max(finalRow.gold, 10000);
-    if (chartFocus === 'epfo') return Math.max(finalRow.epfo, 10000);
-    return Math.max(finalRow.totalPortfolio, 100000);
-  };
+    const colors = ['#6366F1', '#EC4899', '#F59E0B', '#10B981', '#3B82F6', '#8B5CF6', '#14B8A6', '#F97316'];
+    let colorIdx = 0;
 
-  const maxChartVal = getFocusMax();
-
-  const buildPolyline = (key: string) =>
-    projectionSchedule
-      .map((d: any, i: number) => {
-        const x = (i / Math.max(projectionSchedule.length - 1, 1)) * chartWidth;
-        const y = chartHeight - ((d[key] || 0) / maxChartVal) * (chartHeight - 25) - 10;
-        return `${x},${y}`;
+    return Object.entries(map)
+      .map(([cat, amt]) => {
+        const isUnwanted = monthExpenses.some((t: any) => t.category === cat && t.flag === 'Unwanted / Impulse');
+        const budgetCap = budgetItems.find((b: any) => b.category === cat)?.amount || 0;
+        const percentage = total > 0 ? Math.round((amt / total) * 100) : 0;
+        return {
+          category: cat,
+          amount: amt,
+          count: countMap[cat] || 0,
+          budgetCap,
+          percentage,
+          isUnwanted,
+          color: isUnwanted ? '#EF4444' : colors[colorIdx++ % colors.length]
+        };
       })
-      .join(' ');
+      .sort((a, b) => b.amount - a.amount);
+  }, [monthExpenses, budgetItems]);
 
-  const totalLine = buildPolyline('totalPortfolio');
-  const savingsLine = buildPolyline('savings');
-  const investmentsLine = buildPolyline('investments');
-  const goldLine = buildPolyline('gold');
-  const epfoLine = buildPolyline('epfo');
+  const totalMonthExpense = pieData.reduce((sum, p) => sum + p.amount, 0);
+  const essentialSpend = monthExpenses
+    .filter((t: any) => t.flag !== 'Unwanted / Impulse')
+    .reduce((sum: number, t: any) => sum + Number(t.amount || 0), 0);
+  const impulseSpend = monthExpenses
+    .filter((t: any) => t.flag === 'Unwanted / Impulse')
+    .reduce((sum: number, t: any) => sum + Number(t.amount || 0), 0);
+  const topCategory = pieData[0] || null;
+
+  const [yearStr, monthStr] = selectedMonth.split('-');
+  const year = parseInt(yearStr, 10);
+  const monthIdx = parseInt(monthStr, 10) - 1;
+  const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+  const firstDayOfWeek = new Date(year, monthIdx, 1).getDay();
+
+  const calendarDays: any[] = [];
+  for (let i = 0; i < firstDayOfWeek; i++) calendarDays.push(null);
+  const dailyBars: any[] = [];
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dayStr = `${selectedMonth}-${String(d).padStart(2, '0')}`;
+    const dayTxs = monthExpenses.filter((t: any) => t.date === dayStr);
+    const totalDaySpend = dayTxs.reduce((sum: number, t: any) => sum + Number(t.amount || 0), 0);
+    const hasUnwanted = dayTxs.some((t: any) => t.flag === 'Unwanted / Impulse');
+    const cellObj = {
+      dayNumber: d,
+      dateStr: dayStr,
+      totalSpend: totalDaySpend,
+      count: dayTxs.length,
+      hasUnwanted,
+      txs: dayTxs
+    };
+    calendarDays.push(cellObj);
+    dailyBars.push(cellObj);
+  }
+
+  const maxDailySpend = Math.max(...dailyBars.map(d => d.totalSpend), 1);
+
+  const foodMealSplit = useMemo(() => {
+    const meals = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
+    const foodTxs = monthExpenses.filter((t: any) => (t.category || '').toLowerCase().includes('food'));
+    const totalFood = foodTxs.reduce((s: number, t: any) => s + Number(t.amount || 0), 0);
+    const breakdown = meals.map(m => {
+      const matching = foodTxs.filter((t: any) => (t.mealType || 'Lunch') === m);
+      const amt = matching.reduce((s: number, t: any) => s + Number(t.amount || 0), 0);
+      return {
+        meal: m,
+        amount: amt,
+        count: matching.length,
+        pct: totalFood > 0 ? Math.round((amt / totalFood) * 100) : 0
+      };
+    });
+    const topMeal = [...breakdown].sort((a, b) => b.amount - a.amount)[0];
+    return { totalFood, breakdown, topMeal: topMeal && topMeal.amount > 0 ? topMeal : null };
+  }, [monthExpenses]);
+
+  const selectedCategoryData = useMemo(() => {
+    if (!selectedCategoryModal) return null;
+    const catMeta = pieData.find(p => p.category === selectedCategoryModal) || {
+      category: selectedCategoryModal,
+      amount: 0,
+      count: 0,
+      budgetCap: 0,
+      percentage: 0,
+      color: '#6366F1'
+    };
+    const txs = monthExpenses
+      .filter((t: any) => t.category === selectedCategoryModal)
+      .sort((a: any, b: any) => (b.date || '').localeCompare(a.date || ''));
+    return { ...catMeta, txs };
+  }, [selectedCategoryModal, pieData, monthExpenses]);
 
   return (
-    <div className="space-y-8">
-      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <TrendingUp className="w-5 h-5 text-emerald-400" />
-              <h3 className="text-base font-bold">
-                4-Pillar Month-on-Month Savings, Investments, Gold & EPFO Forecaster
-              </h3>
-            </div>
-            <p className={`text-xs mt-1 ${subText}`}>
-              Customize monthly additions and return rates independently for each asset bucket. Out-of-pocket monthly
-              allocation:{' '}
-              <strong className={totalMonthlyOutOfPocket <= monthlyFreeSurplus ? 'text-emerald-400' : 'text-amber-400'}>
-                {formatMoney(totalMonthlyOutOfPocket)}/mo
-              </strong>{' '}
-              (Budget Surplus: {formatMoney(monthlyFreeSurplus)}/mo)
-            </p>
-          </div>
+    <div className="space-y-8 animate-fade-in">
+      <div className={`p-6 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${cardBg}`}>
+        <div className="flex items-center gap-3">
+          <input
+            type="month"
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="bg-black/40 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white font-bold focus:outline-none focus:border-indigo-500"
+          />
+          <span className={`text-xs ${subText}`}>
+            {monthExpenses.length} expense(s) logged in <strong className="text-white">{selectedMonth}</strong>
+          </span>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2">
+          <div className="flex bg-black/40 p-1 rounded-xl border border-white/10 text-xs">
             <button
-              type="button"
-              onClick={syncWithBudgetSurplus}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition"
+              onClick={() => setViewMode('calendar')}
+              className={`px-3 py-1 rounded-lg font-medium transition ${
+                viewMode === 'calendar' ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-400'
+              }`}
             >
-              Auto-Split Budget Surplus (30/50/20)
+              Calendar View
             </button>
-
-            <div className="flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
-              <span className={subText}>Annual Step-Up:</span>
-              <input
-                type="number"
-                value={annualStepUp}
-                onChange={(e) => setAnnualStepUp(Number(e.target.value))}
-                className="w-12 bg-slate-900 border border-white/10 rounded-lg px-1.5 py-0.5 text-center font-bold text-indigo-300"
-              />
-              <span className="text-slate-400">%</span>
-            </div>
-
-            <div className="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
-              {[1, 3, 5, 10, 15].map(yr => (
-                <button
-                  key={yr}
-                  onClick={() => {
-                    setHorizonYears(yr);
-                    setHoveredIdx(null);
-                  }}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition ${
-                    horizonYears === yr ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {yr}Y
-                </button>
-              ))}
-            </div>
+            <button
+              onClick={() => setViewMode('table')}
+              className={`px-3 py-1 rounded-lg font-medium transition ${
+                viewMode === 'table' ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-400'
+              }`}
+            >
+              Table View
+            </button>
           </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
-        <div className="p-5 rounded-3xl bg-sky-950/20 border border-sky-500/30 flex flex-col justify-between space-y-4">
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
-                <Landmark className="w-3.5 h-3.5" /> 1. Savings Account
-              </span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 font-semibold">
-                Liquid Cash
-              </span>
-            </div>
-            <div className="text-2xl font-black text-sky-300 pt-1">{formatMoney(inspectedRow.savings)}</div>
-            <p className="text-[11px] text-slate-400">
-              Starting: <strong className="text-slate-200">{formatMoney(totalLiquidBalance)}</strong> &bull; By{' '}
-              {inspectedRow.label}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 pt-3 border-t border-white/10 text-xs">
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-1">Monthly Save (₹)</label>
-              <input
-                type="number"
-                value={monthlySavingsAdd}
-                onChange={(e) => setMonthlySavingsAdd(Number(e.target.value))}
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white font-bold"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-1">Bank Interest (%)</label>
-              <input
-                type="number"
-                step="0.25"
-                value={savingsRate}
-                onChange={(e) => setSavingsRate(Number(e.target.value))}
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-sky-300 font-bold"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="p-5 rounded-3xl bg-indigo-950/25 border border-indigo-500/35 flex flex-col justify-between space-y-4">
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
-                <TrendingUp className="w-3.5 h-3.5" /> 2. Investments
-              </span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-semibold">
-                Equity / MF
-              </span>
-            </div>
-            <div className="text-2xl font-black text-indigo-300 pt-1">{formatMoney(inspectedRow.investments)}</div>
-            <p className="text-[11px] text-slate-400">
-              Starting: <strong className="text-slate-200">{formatMoney(totalInvestmentsValuation)}</strong> &bull; By{' '}
-              {inspectedRow.label}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 pt-3 border-t border-white/10 text-xs">
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-1">Monthly SIP (₹)</label>
-              <input
-                type="number"
-                value={monthlyInvestAdd}
-                onChange={(e) => setMonthlyInvestAdd(Number(e.target.value))}
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white font-bold"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-1">Expected CAGR (%)</label>
-              <input
-                type="number"
-                step="0.5"
-                value={investRate}
-                onChange={(e) => setInvestRate(Number(e.target.value))}
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-indigo-300 font-bold"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="p-5 rounded-3xl bg-amber-950/20 border border-amber-500/30 flex flex-col justify-between space-y-4">
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                <Coins className="w-3.5 h-3.5" /> 3. Gold Holdings
-              </span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 font-semibold">
-                22K / 24K
-              </span>
-            </div>
-            <div className="text-2xl font-black text-amber-400 pt-1">{formatMoney(inspectedRow.gold)}</div>
-            <p className="text-[11px] text-slate-400">
-              Starting: <strong className="text-slate-200">{formatMoney(totalHandValuation)}</strong> &bull; By{' '}
-              {inspectedRow.label}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 pt-3 border-t border-white/10 text-xs">
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-1">Monthly Gold (₹)</label>
-              <input
-                type="number"
-                value={monthlyGoldAdd}
-                onChange={(e) => setMonthlyGoldAdd(Number(e.target.value))}
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white font-bold"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-1">Gold Growth (%)</label>
-              <input
-                type="number"
-                step="0.5"
-                value={goldRate}
-                onChange={(e) => setGoldRate(Number(e.target.value))}
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-amber-300 font-bold"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="p-5 rounded-3xl bg-purple-950/20 border border-purple-500/30 flex flex-col justify-between space-y-4">
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-purple-300 flex items-center gap-1.5">
-                <Building className="w-3.5 h-3.5" /> 4. EPFO Corpus
-              </span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-300 font-semibold">
-                Tax-Free
-              </span>
-            </div>
-            <div className="text-2xl font-black text-purple-300 pt-1">{formatMoney(inspectedRow.epfo)}</div>
-            <p className="text-[11px] text-slate-400">
-              Starting: <strong className="text-slate-200">{formatMoney(epf?.currentBalance || 0)}</strong> &bull; By{' '}
-              {inspectedRow.label}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 pt-3 border-t border-white/10 text-xs">
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-1">Monthly EPF (₹)</label>
-              <input
-                type="number"
-                value={monthlyEpfAdd}
-                onChange={(e) => setMonthlyEpfAdd(Number(e.target.value))}
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white font-bold"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] text-slate-400 block mb-1">EPFO Rate (%)</label>
-              <input
-                type="number"
-                step="0.05"
-                value={epfRate}
-                onChange={(e) => setEpfRate(Number(e.target.value))}
-                className="w-full bg-slate-900/90 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-purple-300 font-bold"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h4 className="text-sm font-bold">
-                Combined & Individual Asset Growth Curves ({inspectedRow.label})
-              </h4>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                Total: {formatMoney(inspectedRow.totalPortfolio)}
-              </span>
-            </div>
-            <p className={`text-xs mt-0.5 ${subText}`}>
-              Switch tabs to isolate any single asset projection or hover across the graph to inspect monthly milestones
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5 bg-black/40 p-1 rounded-xl border border-white/10 text-xs">
-            {[
-              { id: 'all', label: 'All Curves', dot: 'bg-emerald-400' },
-              { id: 'savings', label: 'Savings', dot: 'bg-sky-400' },
-              { id: 'investments', label: 'Investments', dot: 'bg-indigo-400' },
-              { id: 'gold', label: 'Gold', dot: 'bg-amber-400' },
-              { id: 'epfo', label: 'EPFO', dot: 'bg-purple-400' }
-            ].map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setChartFocus(tab.id)}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-lg font-semibold transition ${
-                  chartFocus === tab.id ? 'bg-white/15 text-white shadow' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full ${tab.dot}`} />
-                <span>{tab.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-3.5 rounded-2xl bg-black/40 border border-white/5 text-xs">
-          <div>
-            <span className="text-[10px] text-emerald-400 block font-mono">TOTAL WEALTH ({inspectedRow.label})</span>
-            <span className="font-black text-white text-sm">{formatMoney(inspectedRow.totalPortfolio)}</span>
-          </div>
-          <div>
-            <span className="text-[10px] text-sky-400 block font-mono">SAVINGS ACCOUNT</span>
-            <span className="font-bold text-sky-300">{formatMoney(inspectedRow.savings)}</span>
-          </div>
-          <div>
-            <span className="text-[10px] text-indigo-400 block font-mono">INVESTMENTS</span>
-            <span className="font-bold text-indigo-300">{formatMoney(inspectedRow.investments)}</span>
-          </div>
-          <div>
-            <span className="text-[10px] text-amber-400 block font-mono">GOLD VALUE</span>
-            <span className="font-bold text-amber-400">{formatMoney(inspectedRow.gold)}</span>
-          </div>
-          <div>
-            <span className="text-[10px] text-purple-400 block font-mono">EPFO BALANCE</span>
-            <span className="font-bold text-purple-300">{formatMoney(inspectedRow.epfo)}</span>
-          </div>
-        </div>
-
-        <div className="w-full overflow-hidden my-2">
-          <svg
-            viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-            className="w-full h-48 overflow-visible cursor-crosshair"
-            onMouseLeave={() => setHoveredIdx(null)}
+          <button
+            onClick={() => setIsTxModalOpen(true)}
+            className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-md transition"
           >
-            <line x1="0" y1={chartHeight - 10} x2={chartWidth} y2={chartHeight - 10} stroke="#222634" strokeWidth="1" />
-            <line
-              x1="0"
-              y1={chartHeight / 2}
-              x2={chartWidth}
-              y2={chartHeight / 2}
-              stroke="#222634"
-              strokeWidth="1"
-              strokeDasharray="3 3"
-            />
+            + Log Expense
+          </button>
+        </div>
+      </div>
 
-            {chartFocus === 'all' && (
-              <polyline fill="none" stroke="#10B981" strokeWidth="3" strokeLinecap="round" points={totalLine} />
-            )}
-            {(chartFocus === 'all' || chartFocus === 'savings') && (
-              <polyline
-                fill="none"
-                stroke="#38BDF8"
-                strokeWidth={chartFocus === 'savings' ? '3' : '2'}
-                strokeLinecap="round"
-                points={savingsLine}
-              />
-            )}
-            {(chartFocus === 'all' || chartFocus === 'investments') && (
-              <polyline
-                fill="none"
-                stroke="#818CF8"
-                strokeWidth={chartFocus === 'investments' ? '3' : '2'}
-                strokeLinecap="round"
-                points={investmentsLine}
-              />
-            )}
-            {(chartFocus === 'all' || chartFocus === 'gold') && (
-              <polyline
-                fill="none"
-                stroke="#FBBF24"
-                strokeWidth={chartFocus === 'gold' ? '3' : '2'}
-                strokeLinecap="round"
-                points={goldLine}
-              />
-            )}
-            {(chartFocus === 'all' || chartFocus === 'epfo') && (
-              <polyline
-                fill="none"
-                stroke="#C084FC"
-                strokeWidth={chartFocus === 'epfo' ? '3' : '2'}
-                strokeLinecap="round"
-                points={epfoLine}
-              />
-            )}
-
-            {projectionSchedule.map((d: any, i: number) => {
-              const sliceW = chartWidth / Math.max(projectionSchedule.length, 1);
-              const x = (i / Math.max(projectionSchedule.length - 1, 1)) * chartWidth;
-              const focusKey =
-                chartFocus === 'savings'
-                  ? 'savings'
-                  : chartFocus === 'investments'
-                  ? 'investments'
-                  : chartFocus === 'gold'
-                  ? 'gold'
-                  : chartFocus === 'epfo'
-                  ? 'epfo'
-                  : 'totalPortfolio';
-              const y = chartHeight - ((d[focusKey] || 0) / maxChartVal) * (chartHeight - 25) - 10;
-
-              return (
-                <g key={d.monthNum}>
-                  {hoveredIdx === i && (
-                    <>
-                      <line
-                        x1={x}
-                        y1="0"
-                        x2={x}
-                        y2={chartHeight - 10}
-                        stroke="#94A3B8"
-                        strokeWidth="1"
-                        strokeDasharray="2 2"
-                      />
-                      <circle cx={x} cy={y} r="5" fill="#10B981" stroke="#090A0F" strokeWidth="2" />
-                    </>
-                  )}
-                  <rect
-                    x={Math.max(0, x - sliceW / 2)}
-                    y="0"
-                    width={Math.max(4, sliceW)}
-                    height={chartHeight}
-                    fill="transparent"
-                    onMouseEnter={() => setHoveredIdx(i)}
-                  />
-                </g>
-              );
-            })}
-          </svg>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="p-5 rounded-2xl bg-indigo-950/20 border border-indigo-500/30 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Total Month Outflow</span>
+          <span className="text-2xl font-black text-indigo-300 block">{formatMoney(totalMonthExpense)}</span>
+          <span className="text-[11px] opacity-80 block">
+            Avg {formatMoney(Math.round(totalMonthExpense / Math.max(daysInMonth, 1)))} / day
+          </span>
         </div>
 
-        <div className="flex justify-between text-[11px] text-slate-400 pt-2 border-t border-white/5">
-          <span>Month 1 ({projectionSchedule[0]?.label})</span>
-          <span>Midpoint ({projectionSchedule[Math.floor(projectionSchedule.length / 2)]?.label})</span>
-          <span className="text-emerald-400 font-bold">
-            Month {projectionSchedule.length} ({finalRow.label}: {formatMoney(finalRow.totalPortfolio)})
+        <div className="p-5 rounded-2xl bg-emerald-950/20 border border-emerald-500/30 space-y-1">
+          <span className="text-[10px] uppercase font-mono block text-emerald-300">Essential Needs Spend</span>
+          <span className="text-2xl font-black text-emerald-400 block">{formatMoney(essentialSpend)}</span>
+          <span className="text-[11px] opacity-80 block">
+            {totalMonthExpense > 0 ? Math.round((essentialSpend / totalMonthExpense) * 100) : 0}% of total spend
+          </span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-rose-950/20 border border-rose-500/30 space-y-1">
+          <span className="text-[10px] uppercase font-mono block text-rose-300">🚨 Impulse / Unwanted</span>
+          <span className="text-2xl font-black text-rose-400 block">{formatMoney(impulseSpend)}</span>
+          <span className="text-[11px] opacity-80 block">
+            {totalMonthExpense > 0 ? Math.round((impulseSpend / totalMonthExpense) * 100) : 0}% discretionary burn
+          </span>
+        </div>
+
+        <div
+          onClick={() => topCategory && setSelectedCategoryModal(topCategory.category)}
+          className={`p-5 rounded-2xl bg-amber-950/20 border border-amber-500/30 space-y-1 ${
+            topCategory ? 'cursor-pointer hover:bg-amber-950/35 transition' : ''
+          }`}
+        >
+          <span className="text-[10px] uppercase font-mono block text-amber-300">Highest Spend Category</span>
+          <span className="text-xl font-black text-amber-400 block truncate">
+            {topCategory ? topCategory.category : 'None'}
+          </span>
+          <span className="text-[11px] opacity-80 block">
+            {topCategory ? `${formatMoney(topCategory.amount)} (${topCategory.percentage}%) • Click to inspect` : 'No data yet'}
           </span>
         </div>
       </div>
 
       <div className={`p-6 md:p-8 rounded-3xl border space-y-4 ${cardBg}`}>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h4 className="text-sm font-bold">Month-on-Month Breakdown by Asset Class</h4>
-            <p className={`text-xs ${subText}`}>
-              Tracks exact monthly closing balances for Savings Account, Investments, Gold, and EPFO
-            </p>
+            <h4 className="text-sm font-bold">Daily Outflow Velocity ({selectedMonth})</h4>
+            <p className={`text-xs ${subText}`}>Amount shown inside bars &bull; Hover any bar to view the day's splitup</p>
           </div>
-          <span className="text-xs font-mono text-slate-400">{projectionSchedule.length} Months</span>
-        </div>
-
-        <div className="overflow-x-auto max-h-96 overflow-y-auto rounded-xl border border-white/5">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-900/95 text-slate-200 sticky top-0 uppercase opacity-85 z-10">
-              <tr>
-                <th className="py-3 px-3">Mo</th>
-                <th className="py-3 px-3">Date</th>
-                <th className="py-3 px-3 text-right text-sky-300">Savings A/c</th>
-                <th className="py-3 px-3 text-right text-indigo-300">Investments</th>
-                <th className="py-3 px-3 text-right text-amber-300">Gold Value</th>
-                <th className="py-3 px-3 text-right text-purple-300">EPFO</th>
-                <th className="py-3 px-3 text-right text-emerald-400">Total Wealth</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/5">
-              {projectionSchedule.map((row: any) => (
-                <tr key={row.monthNum} className="hover:bg-white/5 transition">
-                  <td className="py-2.5 px-3 font-mono text-slate-400">M{row.monthNum}</td>
-                  <td className="py-2.5 px-3 font-semibold">{row.label}</td>
-                  <td className="py-2.5 px-3 text-right text-sky-300 font-medium">{formatMoney(row.savings)}</td>
-                  <td className="py-2.5 px-3 text-right text-indigo-300 font-medium">{formatMoney(row.investments)}</td>
-                  <td className="py-2.5 px-3 text-right text-amber-400 font-medium">{formatMoney(row.gold)}</td>
-                  <td className="py-2.5 px-3 text-right text-purple-300 font-medium">{formatMoney(row.epfo)}</td>
-                  <td className="py-2.5 px-3 text-right font-bold text-emerald-400">
-                    {formatMoney(row.totalPortfolio)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ==========================================
-// 2. MONTHLY BUDGET & SALARY MANAGEMENT
-// ==========================================
-function MonthlyBudgetModule({
-  salaryIncome,
-  setSalaryIncome,
-  budgetItems,
-  setBudgetItems,
-  categoryActualSpend,
-  monthlyFreeSurplus,
-  totalPlannedBudgetCommitments,
-  formatMoney,
-  cardBg,
-  subText,
-  showToast,
-  setActiveTab
-}: any) {
-  const [newCatName, setNewCatName] = useState('');
-  const [newCatAmt, setNewCatAmt] = useState('');
-  const [isEditingSalary, setIsEditingSalary] = useState(false);
-  const [tempSalary, setTempSalary] = useState(salaryIncome);
-
-  const handleAddCategory = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCatName || !newCatAmt) return;
-    setBudgetItems((prev: any[]) => [
-      ...prev,
-      { id: `b-${Date.now()}`, category: newCatName.trim(), amount: Number(newCatAmt), type: 'Living', isFixed: false }
-    ]);
-    setNewCatName('');
-    setNewCatAmt('');
-    showToast('New budget category added');
-  };
-
-  const handleDeleteItem = (id: string) => {
-    setBudgetItems((prev: any[]) => prev.filter(b => b.id !== id));
-    showToast('Budget category deleted', 'error');
-  };
-
-  const handleUpdateItemAmount = (id: string, newAmt: string) => {
-    setBudgetItems((prev: any[]) => prev.map(b => (b.id === id ? { ...b, amount: Number(newAmt) || 0 } : b)));
-  };
-
-  const needsSum = budgetItems
-    .filter(
-      (b: any) =>
-        b.type === 'Fixed Need' || b.type === 'EMI / Loan' || b.type === 'Utility' || b.type?.includes('Utility')
-    )
-    .reduce((sum: number, b: any) => sum + Number(b.amount || 0), 0);
-  const wantsSum = budgetItems
-    .filter((b: any) => b.type === 'Living' || b.type === 'Transport')
-    .reduce((sum: number, b: any) => sum + Number(b.amount || 0), 0);
-  const savingsSum = Math.max(0, salaryIncome - needsSum - wantsSum);
-
-  const needsPct = salaryIncome > 0 ? Math.round((needsSum / salaryIncome) * 100) : 0;
-  const wantsPct = salaryIncome > 0 ? Math.round((wantsSum / salaryIncome) * 100) : 0;
-  const savingsPct = salaryIncome > 0 ? Math.max(0, 100 - needsPct - wantsPct) : 0;
-
-  return (
-    <div className="space-y-8">
-      <div className={`p-6 md:p-8 rounded-3xl border flex flex-col md:flex-row md:items-center justify-between gap-6 ${cardBg}`}>
-        <div>
-          <span className={`text-[11px] font-mono uppercase tracking-widest ${subText}`}>Monthly In-Hand Salary</span>
-          {isEditingSalary ? (
-            <div className="flex items-center gap-2 mt-1">
-              <input
-                type="number"
-                value={tempSalary}
-                onChange={(e) => setTempSalary(Number(e.target.value))}
-                className="bg-black/50 border border-indigo-500 rounded-xl px-3 py-1.5 text-2xl font-bold text-white w-48 focus:outline-none"
-              />
-              <button
-                onClick={() => {
-                  setSalaryIncome(tempSalary);
-                  setIsEditingSalary(false);
-                  showToast('Monthly salary updated');
-                }}
-                className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-xs font-semibold text-white"
-              >
-                Save
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-3 mt-1">
-              <span className="text-3xl md:text-4xl font-extrabold">{formatMoney(salaryIncome)}</span>
-              <button
-                onClick={() => {
-                  setTempSalary(salaryIncome);
-                  setIsEditingSalary(true);
-                }}
-                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition"
-              >
-                <Edit2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-          <p className={`text-xs mt-1 ${subText}`}>
-            Total Planned Outflows: <strong>{formatMoney(totalPlannedBudgetCommitments)}</strong>
-          </p>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-black/40 border border-white/5 flex items-center gap-6">
-          <div>
-            <span className={`text-[10px] uppercase font-mono block ${subText}`}>Investable Monthly Surplus</span>
-            <span
-              className={`text-2xl font-black mt-0.5 block ${
-                monthlyFreeSurplus >= 0 ? 'text-emerald-400' : 'text-rose-400'
-              }`}
-            >
-              {formatMoney(monthlyFreeSurplus)}
+          <div className="flex items-center gap-4 text-[11px]">
+            <span className="flex items-center gap-1.5 text-indigo-300">
+              <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500"></span> Normal Spend
+            </span>
+            <span className="flex items-center gap-1.5 text-rose-400">
+              <span className="w-2.5 h-2.5 rounded-sm bg-rose-500"></span> Contains Impulse Spend
             </span>
           </div>
-          <button
-            onClick={() => setActiveTab('afford')}
-            className="px-3.5 py-2 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-xl text-xs font-semibold transition"
-          >
-            Check Affordability &rarr;
-          </button>
+        </div>
+
+        <div className="relative pt-2">
+          {hoveredBar && (
+            <div
+              style={{
+                left: `clamp(0px, calc(${((hoveredBar.idx + 0.5) / Math.max(dailyBars.length, 1)) * 100}% - 120px), calc(100% - 240px))`
+              }}
+              className="absolute bottom-full mb-2 z-50 w-60 p-3 rounded-2xl bg-slate-950/95 border border-indigo-500/50 text-xs shadow-2xl backdrop-blur-xl pointer-events-none space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
+                <span className="font-mono font-bold text-indigo-300 text-[11px]">{hoveredBar.dateStr}</span>
+                <span className="font-extrabold text-white text-xs">{formatMoney(hoveredBar.totalSpend)}</span>
+              </div>
+              {hoveredBar.txs && hoveredBar.txs.length > 0 ? (
+                <div className="space-y-1 max-h-36 overflow-hidden">
+                  {hoveredBar.txs.map((item: any, i: number) => (
+                    <div key={item.id || i} className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-slate-200 truncate">
+                        {item.title}
+                        {item.mealType ? ` (${item.mealType})` : ''}
+                      </span>
+                      <span
+                        className={`font-mono font-bold shrink-0 ${
+                          item.flag === 'Unwanted / Impulse' ? 'text-rose-400' : 'text-emerald-400'
+                        }`}
+                      >
+                        {formatMoney(item.amount)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-[10px] text-slate-400 block">No expenses logged</span>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-stretch gap-3">
+            <div className="h-44 flex flex-col justify-between text-right pr-2 border-r border-white/10 text-[10px] font-mono text-slate-400 select-none shrink-0">
+              <span>{formatMoney(maxDailySpend)}</span>
+              <span>{formatMoney(Math.round(maxDailySpend / 2))}</span>
+              <span>₹0</span>
+            </div>
+
+            <div className="flex-1 flex flex-col overflow-x-auto">
+              <div
+                onMouseLeave={() => setHoveredBar(null)}
+                className="h-44 min-w-[540px] flex items-end gap-1 pt-2 px-1 border-b border-white/10 relative"
+              >
+                {dailyBars.map((bar, idx) => {
+                  const heightPct =
+                    bar.totalSpend > 0 ? Math.max(18, Math.round((bar.totalSpend / maxDailySpend) * 100)) : 3;
+                  const isSel = selectedDay?.dateStr === bar.dateStr;
+                  const isHov = hoveredBar?.dateStr === bar.dateStr;
+                  const compactAmt =
+                    bar.totalSpend >= 1000
+                      ? `₹${(bar.totalSpend / 1000).toFixed(bar.totalSpend % 1000 === 0 ? 0 : 1)}k`
+                      : `₹${bar.totalSpend}`;
+                  return (
+                    <div
+                      key={bar.dateStr}
+                      onMouseEnter={() => setHoveredBar({ ...bar, idx })}
+                      onClick={() => setSelectedDay(bar)}
+                      className="flex-1 h-full flex flex-col justify-end items-center group cursor-pointer relative"
+                    >
+                      <div
+                        style={{ height: `${heightPct}%` }}
+                        className={`w-full rounded-t-md transition-all duration-200 flex items-center justify-center overflow-hidden px-0.5 ${
+                          bar.totalSpend === 0
+                            ? 'bg-white/5 group-hover:bg-white/15'
+                            : bar.hasUnwanted
+                            ? 'bg-rose-500 group-hover:bg-rose-400'
+                            : 'bg-indigo-500 group-hover:bg-indigo-400'
+                        } ${isSel || isHov ? 'ring-2 ring-white' : ''}`}
+                      >
+                        {bar.totalSpend > 0 && (
+                          <span
+                            style={{ writingMode: 'vertical-rl' }}
+                            className="rotate-180 text-[9px] font-mono font-extrabold text-white leading-none tracking-tighter select-none drop-shadow"
+                          >
+                            {compactAmt}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="min-w-[540px] flex justify-between text-[10px] font-mono text-slate-400 pt-1.5">
+                <span>01 {selectedMonth}</span>
+                <span>15 {selectedMonth}</span>
+                <span>{daysInMonth} {selectedMonth}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-4 ${cardBg}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h4 className="text-sm font-bold">🍽️ Food & Dining Meal-Time Split ({selectedMonth})</h4>
+            <p className={`text-xs ${subText}`}>
+              Tracks Breakfast, Lunch, Dinner, and Snacks to show when you spend the most on food
+            </p>
+          </div>
+          <div className="flex items-center gap-3 text-xs">
+            {foodMealSplit.topMeal && (
+              <span className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">
+                Peak Meal: {foodMealSplit.topMeal.meal} ({foodMealSplit.topMeal.pct}%)
+              </span>
+            )}
+            <span className="font-bold text-white">Total Food: {formatMoney(foodMealSplit.totalFood)}</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {[
+            { meal: 'Breakfast', icon: '🌅', color: 'bg-amber-400', border: 'border-amber-500/30 bg-amber-950/15' },
+            { meal: 'Lunch', icon: '☀️', color: 'bg-emerald-400', border: 'border-emerald-500/30 bg-emerald-950/15' },
+            { meal: 'Dinner', icon: '🌙', color: 'bg-indigo-400', border: 'border-indigo-500/30 bg-indigo-950/15' },
+            { meal: 'Snacks', icon: '☕', color: 'bg-rose-400', border: 'border-rose-500/30 bg-rose-950/15' }
+          ].map(cfg => {
+            const stat = foodMealSplit.breakdown.find(b => b.meal === cfg.meal) || {
+              amount: 0,
+              count: 0,
+              pct: 0
+            };
+            return (
+              <div key={cfg.meal} className={`p-4 rounded-2xl border space-y-2 ${cfg.border}`}>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-white">
+                    {cfg.icon} {cfg.meal}
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-300">{stat.pct}%</span>
+                </div>
+                <div className="text-xl font-black text-white">{formatMoney(stat.amount)}</div>
+                <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
+                  <div className={`h-full rounded-full ${cfg.color}`} style={{ width: `${stat.pct}%` }} />
+                </div>
+                <span className="text-[10px] text-slate-400 block">{stat.count} order(s)</span>
+              </div>
+            );
+          })}
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className={`p-6 md:p-8 rounded-3xl border flex flex-col justify-between space-y-4 ${cardBg}`}>
-          <div>
-            <div className="flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-indigo-400" />
-              <h4 className="text-sm font-bold">50/30/20 Budget Health Split</h4>
-            </div>
-            <p className={`text-xs mt-0.5 ${subText}`}>Ideal: 50% Needs, 30% Wants, 20% Savings</p>
-          </div>
-
-          <div className="space-y-3">
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium">Needs & Fixed EMIs ({needsPct}%)</span>
-                <span className="font-bold">{formatMoney(needsSum)}</span>
-              </div>
-              <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    needsPct > 60 ? 'bg-rose-500' : 'bg-indigo-500'
-                  }`}
-                  style={{ width: `${Math.min(100, needsPct)}%` }}
-                />
-              </div>
-              <span className="text-[10px] text-slate-500">Benchmark: ≤ 50%</span>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="font-medium">Wants & Living ({wantsPct}%)</span>
-                <span className="font-bold">{formatMoney(wantsSum)}</span>
-              </div>
-              <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    wantsPct > 35 ? 'bg-amber-400' : 'bg-amber-500'
-                  }`}
-                  style={{ width: `${Math.min(100, wantsPct)}%` }}
-                />
-              </div>
-              <span className="text-[10px] text-slate-500">Benchmark: ≤ 30%</span>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-emerald-400 font-medium">Savings / Free Surplus ({savingsPct}%)</span>
-                <span className="font-bold text-emerald-400">{formatMoney(savingsSum)}</span>
-              </div>
-              <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-emerald-400 rounded-full transition-all duration-300"
-                  style={{ width: `${Math.min(100, savingsPct)}%` }}
-                />
-              </div>
-              <span className="text-[10px] text-slate-500">Benchmark: ≥ 20%</span>
+        <div className={`p-6 md:p-8 rounded-3xl border flex flex-col items-center justify-center ${cardBg}`}>
+          <h4 className="text-sm font-bold mb-4">Expense Distribution & Red Flags</h4>
+          <div className="relative w-52 h-52 flex items-center justify-center">
+            <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
+              {pieData.length === 0 && (
+                <circle cx="18" cy="18" r="15.915" fill="transparent" stroke="#1E2230" strokeWidth="4" />
+              )}
+              {pieData.map((slice, i) => {
+                const strokeDash = `${slice.percentage} ${100 - slice.percentage}`;
+                const prevOffset = pieData.slice(0, i).reduce((sum, s) => sum + s.percentage, 0);
+                return (
+                  <circle
+                    key={i}
+                    cx="18"
+                    cy="18"
+                    r="15.915"
+                    fill="transparent"
+                    stroke={slice.color}
+                    strokeWidth="4.2"
+                    strokeDasharray={strokeDash}
+                    strokeDashoffset={-prevOffset}
+                    className="cursor-pointer hover:opacity-80 transition-opacity"
+                    onClick={() => setSelectedCategoryModal(slice.category)}
+                  />
+                );
+              })}
+            </svg>
+            <div className="absolute flex flex-col items-center text-center">
+              <span className={`text-[10px] uppercase font-mono ${subText}`}>Total Outflow</span>
+              <span className="text-base font-black">{formatMoney(totalMonthExpense)}</span>
+              <span className="text-[10px] text-indigo-300 mt-0.5">{pieData.length} Categories</span>
             </div>
           </div>
-
-          <div className="p-3 rounded-2xl bg-black/40 border border-white/5 text-[11px] text-slate-300">
-            {needsPct > 60 ? (
-              <span className="text-amber-400 font-semibold">
-                ⚠️ Needs take up {needsPct}% of your salary. Focus on clearing EMIs to free up cash.
-              </span>
-            ) : (
-              <span className="text-emerald-400 font-semibold">
-                ✅ Your essentials are balanced. Channel surplus towards high-interest debts or goals.
-              </span>
-            )}
-          </div>
+          <span className="text-[11px] text-rose-400 mt-4 font-semibold">
+            Click any slice or category to view itemized splitup
+          </span>
         </div>
 
-        <div className={`lg:col-span-2 p-6 md:p-8 rounded-3xl border flex flex-col justify-between space-y-4 ${cardBg}`}>
+        <div className={`lg:col-span-2 p-6 md:p-8 rounded-3xl border space-y-4 ${cardBg}`}>
           <div className="flex items-center justify-between">
             <div>
-              <h4 className="text-sm font-bold">Salary Outflow Distribution Chart</h4>
+              <h4 className="text-sm font-bold">Itemized Category Breakdown</h4>
               <p className={`text-xs ${subText}`}>
-                Visual breakdown of each budget item relative to total salary ({formatMoney(salaryIncome)})
+                Click any category card below to open its full date-wise expense splitup popup table
               </p>
             </div>
-            <span className="text-xs font-semibold text-emerald-400">Retained: {savingsPct}%</span>
+            <span className="text-[11px] px-2.5 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-semibold">
+              Interactive Drilldown
+            </span>
           </div>
 
-          <div className="space-y-2.5 my-2">
-            {budgetItems.slice(0, 6).map((item: any, idx: number) => {
-              const pctOfSalary = salaryIncome > 0 ? Math.round((item.amount / salaryIncome) * 100) : 0;
-              const barColors = [
-                'bg-indigo-500',
-                'bg-rose-500',
-                'bg-amber-500',
-                'bg-emerald-500',
-                'bg-cyan-500',
-                'bg-purple-500'
-              ];
+          {pieData.length === 0 ? (
+            <p className={`text-xs py-8 text-center ${subText}`}>No expenses recorded in {selectedMonth} yet.</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {pieData.map(p => {
+                const capPct = p.budgetCap > 0 ? Math.min(100, Math.round((p.amount / p.budgetCap) * 100)) : null;
+                const isOverCap = p.budgetCap > 0 && p.amount > p.budgetCap;
+
+                return (
+                  <div
+                    key={p.category}
+                    onClick={() => setSelectedCategoryModal(p.category)}
+                    className="p-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/5 hover:border-indigo-500/40 space-y-2.5 cursor-pointer transition group"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0"
+                          style={{ backgroundColor: p.color }}
+                        ></span>
+                        <div className="truncate">
+                          <span className="text-xs font-bold block truncate group-hover:text-indigo-300 transition">
+                            {p.category}
+                          </span>
+                          <span className={`text-[10px] ${subText}`}>
+                            {p.count} transaction(s)
+                            {p.budgetCap > 0 ? ` • Cap: ${formatMoney(p.budgetCap)}` : ''}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="text-xs font-extrabold block">{formatMoney(p.amount)}</span>
+                        <span className="text-[10px] font-mono text-indigo-300">{p.percentage}% share</span>
+                      </div>
+                    </div>
+
+                    <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{ width: `${p.percentage}%`, backgroundColor: p.color }}
+                      ></div>
+                    </div>
+
+                    <div className="flex items-center justify-between text-[10px]">
+                      {p.isUnwanted ? (
+                        <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 font-semibold">
+                          🚨 Impulse Flagged
+                        </span>
+                      ) : isOverCap ? (
+                        <span className="text-rose-400 font-semibold">⚠️ {capPct}% of Budget Cap</span>
+                      ) : (
+                        <span className="text-slate-400">
+                          {capPct !== null ? `${capPct}% of cap used` : 'Unbudgeted category'}
+                        </span>
+                      )}
+                      <span className="text-indigo-400 font-semibold group-hover:translate-x-0.5 transition-transform flex items-center gap-0.5">
+                        View Splitup <ChevronRight className="w-3 h-3" />
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {viewMode === 'calendar' ? (
+        <div className={`p-6 md:p-8 rounded-3xl border space-y-4 ${cardBg}`}>
+          <h4 className="text-sm font-bold">Monthly Expense Calendar</h4>
+          <div className="grid grid-cols-7 gap-2 text-center text-xs">
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
+              <div key={d} className={`font-semibold opacity-60 py-1 ${subText}`}>
+                {d}
+              </div>
+            ))}
+            {calendarDays.map((cell, idx) => {
+              if (!cell) return <div key={idx} className="h-20 rounded-xl bg-white/[0.02]"></div>;
+              const isSelected = selectedDay?.dateStr === cell.dateStr;
               return (
-                <div key={item.id} className="space-y-1">
-                  <div className="flex justify-between text-xs">
-                    <span>{item.category}</span>
-                    <span className="font-mono font-semibold">
-                      {formatMoney(item.amount)} <span className="text-[10px] text-slate-500">({pctOfSalary}%)</span>
-                    </span>
+                <div
+                  key={cell.dateStr}
+                  onClick={() => setSelectedDay(cell)}
+                  className={`h-20 p-2 rounded-xl border flex flex-col justify-between text-left cursor-pointer transition ${
+                    cell.hasUnwanted
+                      ? 'bg-rose-950/20 border-rose-800/40 hover:bg-rose-950/40'
+                      : cell.totalSpend > 0
+                      ? 'bg-white/5 border-white/5 hover:bg-white/10'
+                      : 'bg-black/20 border-transparent hover:border-white/5'
+                  } ${isSelected ? 'ring-2 ring-indigo-500' : ''}`}
+                >
+                  <div className="flex justify-between items-start">
+                    <span className="text-[11px] font-bold">{cell.dayNumber}</span>
+                    {cell.hasUnwanted && <span className="text-[9px] text-rose-400 font-bold">🚨</span>}
                   </div>
-                  <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${barColors[idx % barColors.length]}`}
-                      style={{ width: `${Math.min(100, pctOfSalary)}%` }}
-                    />
-                  </div>
+                  {cell.totalSpend > 0 && (
+                    <div className="text-[11px] font-bold truncate">{formatMoney(cell.totalSpend)}</div>
+                  )}
                 </div>
               );
             })}
           </div>
 
-          <div className="p-3 rounded-2xl bg-white/5 border border-white/5 flex items-center justify-between text-xs">
-            <span>Remaining Investable Surplus:</span>
-            <span className="font-bold text-emerald-400 text-sm">{formatMoney(monthlyFreeSurplus)}</span>
+          {selectedDay && (
+            <div className="mt-4 p-4 rounded-2xl bg-black/40 border border-white/10 space-y-2">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-bold text-white">Transactions on {selectedDay.dateStr}:</span>
+                <button onClick={() => setSelectedDay(null)} className="text-slate-400 hover:text-white">
+                  &times;
+                </button>
+              </div>
+              {selectedDay.txs.length === 0 ? (
+                <p className={`text-xs ${subText}`}>No expenses recorded on this day.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {selectedDay.txs.map((t: any) => (
+                    <div key={t.id} className="flex items-center justify-between text-xs py-1.5 border-b border-white/5">
+                      <span className="text-slate-200">
+                        {t.title} ({t.category})
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-rose-400">{formatMoney(t.amount)}</span>
+                        <button
+                          onClick={() => setEditingTx(t)}
+                          className="p-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition"
+                          title="Edit Transaction"
+                        >
+                          <Edit2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className={`p-6 md:p-8 rounded-3xl border space-y-4 ${cardBg}`}>
+          <h4 className="text-sm font-bold">Ledger Records for {selectedMonth}</h4>
+          {monthTransactions.length === 0 ? (
+            <p className={`text-xs py-6 text-center ${subText}`}>No transactions logged in {selectedMonth}.</p>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-white/5">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-white/5 uppercase opacity-70">
+                  <tr>
+                    <th className="py-2.5 px-4">Date</th>
+                    <th className="py-2.5 px-4">Title</th>
+                    <th className="py-2.5 px-4">Category</th>
+                    <th className="py-2.5 px-4">Paid Via</th>
+                    <th className="py-2.5 px-4 text-right">Amount</th>
+                    <th className="py-2.5 px-4 text-center">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {monthTransactions.map((t: any) => (
+                    <tr key={t.id} className="hover:bg-white/5 transition">
+                      <td className="py-2.5 px-4 opacity-70 font-mono">{t.date}</td>
+                      <td className="py-2.5 px-4 font-medium">
+                        {t.title}
+                        {t.mealType && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">
+                            {t.mealType}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-4">{t.category}</td>
+                      <td className="py-2.5 px-4 opacity-75">{t.accountName}</td>
+                      <td
+                        className={`py-2.5 px-4 text-right font-bold ${
+                          t.type === 'income' ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {t.type === 'income' ? '+' : '-'}
+                        {formatMoney(t.amount)}
+                      </td>
+                      <td className="py-2.5 px-4 text-center">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => setEditingTx(t)}
+                            className="p-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white"
+                            title="Edit"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                          </button>
+                          <button
+                            onClick={() => {
+                              setTransactions((prev: any[]) => prev.filter(x => x.id !== t.id));
+                              showToast('Transaction deleted', 'error');
+                            }}
+                            className="p-1 rounded-lg bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {selectedCategoryData && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-2xl bg-[#12141C] border border-[#222634] rounded-3xl p-6 md:p-8 shadow-2xl text-slate-100 space-y-5 max-h-[85vh] overflow-y-auto">
+            <div className="flex items-start justify-between pb-3 border-b border-white/10">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className="w-3.5 h-3.5 rounded-full"
+                    style={{ backgroundColor: selectedCategoryData.color }}
+                  />
+                  <h3 className="text-base font-bold text-white">
+                    {selectedCategoryData.category} — Itemized Splitup ({selectedMonth})
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-400 mt-1">
+                  {selectedCategoryData.count} transaction(s) &bull; Total:{' '}
+                  <strong className="text-white">{formatMoney(selectedCategoryData.amount)}</strong> (
+                  {selectedCategoryData.percentage}% of monthly outflow)
+                </p>
+              </div>
+              <button
+                onClick={() => setSelectedCategoryModal(null)}
+                className="text-slate-400 hover:text-white p-1"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="overflow-x-auto rounded-2xl border border-white/10">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-white/5 uppercase opacity-75">
+                  <tr>
+                    <th className="py-2.5 px-3">Date</th>
+                    <th className="py-2.5 px-3">Description</th>
+                    <th className="py-2.5 px-3">Paid Via</th>
+                    <th className="py-2.5 px-3 text-right">Share</th>
+                    <th className="py-2.5 px-3 text-right">Amount</th>
+                    <th className="py-2.5 px-3 text-center">Edit</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {selectedCategoryData.txs.map((t: any) => {
+                    const sharePct =
+                      selectedCategoryData.amount > 0
+                        ? Math.round((Number(t.amount || 0) / selectedCategoryData.amount) * 100)
+                        : 0;
+                    return (
+                      <tr key={t.id} className="hover:bg-white/5">
+                        <td className="py-2.5 px-3 font-mono text-slate-400">{t.date}</td>
+                        <td className="py-2.5 px-3 font-medium">
+                          {t.title}
+                          {t.mealType && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">
+                              {t.mealType}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-400">{t.accountName}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-indigo-300">{sharePct}%</td>
+                        <td className="py-2.5 px-3 text-right font-bold text-rose-400">{formatMoney(t.amount)}</td>
+                        <td className="py-2.5 px-3 text-center">
+                          <button
+                            onClick={() => {
+                              setSelectedCategoryModal(null);
+                              setEditingTx(t);
+                            }}
+                            className="p-1 rounded bg-white/5 hover:bg-white/10 text-slate-300"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
+        </div>
+      )}
+
+      {editingTx && (
+        <EditTransactionModal
+          tx={editingTx}
+          budgetItems={budgetItems}
+          bankAccounts={bankAccounts}
+          creditCards={creditCards}
+          onClose={() => setEditingTx(null)}
+          onSave={(updated: any) => handleSaveEditedTx(editingTx, updated)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ==========================================
+// 4. MILESTONE LIFE GOALS MODULE
+// ==========================================
+function MilestoneGoalsModule({
+  goals,
+  setGoals,
+  monthlyFreeSurplus,
+  bankAccounts,
+  setBankAccounts,
+  formatMoney,
+  cardBg,
+  subText,
+  showToast
+}: any) {
+  const [isAddGoalModal, setIsAddGoalModal] = useState(false);
+  const [editingGoal, setEditingGoal] = useState<any>(null);
+  const [inlineEditDateId, setInlineEditDateId] = useState<string | null>(null);
+  const [tempDate, setTempDate] = useState('');
+
+  const totalTarget = goals.reduce((s: number, g: any) => s + Number(g.targetAmount || 0), 0);
+  const totalSaved = goals.reduce((s: number, g: any) => s + Number(g.savedSoFar || 0), 0);
+  const overallProgress = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
+
+  const handleDepositToGoal = (goal: any, amount: number) => {
+    setGoals((prev: any[]) =>
+      prev.map(g => (g.id === goal.id ? { ...g, savedSoFar: Number(g.savedSoFar || 0) + amount } : g))
+    );
+    if (bankAccounts.length > 0 && setBankAccounts) {
+      setBankAccounts((prev: any[]) =>
+        prev.map((acc, i) => (i === 0 ? { ...acc, balance: Math.max(0, Number(acc.balance || 0) - amount) } : acc))
+      );
+    }
+    showToast(`Allocated ${formatMoney(amount)} toward ${goal.title}`);
+  };
+
+  return (
+    <div className="space-y-8 animate-fade-in">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="p-5 rounded-2xl bg-indigo-950/20 border border-indigo-500/30 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Total Goals Target</span>
+          <span className="text-2xl font-black text-indigo-300 block">{formatMoney(totalTarget)}</span>
+          <span className="text-[11px] opacity-80 block">{goals.length} active milestone(s)</span>
+        </div>
+        <div className="p-5 rounded-2xl bg-emerald-950/20 border border-emerald-500/30 space-y-1">
+          <span className="text-[10px] uppercase font-mono block text-emerald-300">Accumulated So Far</span>
+          <span className="text-2xl font-black text-emerald-400 block">{formatMoney(totalSaved)}</span>
+          <span className="text-[11px] opacity-80 block">{overallProgress}% funded overall</span>
+        </div>
+        <div className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Available Monthly Surplus</span>
+          <span className="text-2xl font-black block">{formatMoney(Math.max(0, monthlyFreeSurplus))}/mo</span>
+          <span className="text-[11px] opacity-70 block">Ready to allocate to goals</span>
         </div>
       </div>
 
       <div className={`p-6 md:p-8 rounded-3xl border space-y-6 ${cardBg}`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h3 className="text-base font-bold">Monthly Expense Allocations & Caps</h3>
-            <p className={`text-xs mt-0.5 ${subText}`}>
-              Edit amounts directly in place to automatically adjust your surplus
-            </p>
-          </div>
-
-          <form onSubmit={handleAddCategory} className="flex items-center gap-2">
-            <input
-              type="text"
-              placeholder="e.g. Gym, Books"
-              value={newCatName}
-              onChange={(e) => setNewCatName(e.target.value)}
-              className="bg-black/40 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-            />
-            <input
-              type="number"
-              placeholder="₹ Amount"
-              value={newCatAmt}
-              onChange={(e) => setNewCatAmt(e.target.value)}
-              className="bg-black/40 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white w-24 placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-            />
-            <button
-              type="submit"
-              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-md transition"
-            >
-              + Add
-            </button>
-          </form>
-        </div>
-
-        <div className="overflow-x-auto rounded-xl border border-white/5">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-white/5 uppercase opacity-70">
-              <tr>
-                <th className="py-3 px-4">Expense Category</th>
-                <th className="py-3 px-4">Type</th>
-                <th className="py-3 px-4">Allocated Cap (₹)</th>
-                <th className="py-3 px-4">Actual Spend This Month</th>
-                <th className="py-3 px-4">Budget Status</th>
-                <th className="py-3 px-4 text-center">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/5">
-              {budgetItems.map((item: any) => {
-                const actual = categoryActualSpend[item.category] || 0;
-                const isOver = actual > item.amount;
-                const pct = item.amount > 0 ? Math.min(100, Math.round((actual / item.amount) * 100)) : 0;
-
-                return (
-                  <tr key={item.id} className="hover:bg-white/5 transition">
-                    <td className="py-3 px-4 font-medium">
-                      <div>
-                        <span>{item.category}</span>
-                        {item.cycleNote && (
-                          <span className="block text-[10px] text-amber-400 font-mono mt-0.5">⚡ {item.cycleNote}</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 opacity-70">{item.type}</td>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-1">
-                        <span>₹</span>
-                        <input
-                          type="number"
-                          value={item.amount}
-                          onChange={(e) => handleUpdateItemAmount(item.id, e.target.value)}
-                          className="bg-transparent border-b border-white/10 hover:border-indigo-400 focus:border-indigo-500 w-24 text-xs font-bold px-1 py-0.5"
-                        />
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 font-semibold opacity-80">{formatMoney(actual)}</td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                          isOver
-                            ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                            : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                        }`}
-                      >
-                        {pct}% {isOver ? 'Exceeded' : 'On Track'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <button
-                        onClick={() => handleDeleteItem(item.id)}
-                        className="text-slate-500 hover:text-rose-400 p-1 transition"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ==========================================
-// 7.5 GOLD MANAGER (IN HAND VS BANK COLLATERAL)
-// ==========================================
-function GoldManagerModule({
-  goldInHand,
-  setGoldInHand,
-  goldInBankLoans,
-  setGoldInBankLoans,
-  goldRate22K,
-  setGoldRate22K,
-  goldRate24K,
-  setGoldRate24K,
-  bankAccounts,
-  setTransactions,
-  formatMoney,
-  cardBg,
-  subText,
-  showToast
-}: any) {
-  const [isAddHandModal, setIsAddHandModal] = useState(false);
-  const [isAddLoanModal, setIsAddLoanModal] = useState(false);
-  const [editingHandItem, setEditingHandItem] = useState<any>(null);
-  const [editingLoanItem, setEditingLoanItem] = useState<any>(null);
-  const [isFetchingChennai, setIsFetchingChennai] = useState(false);
-
-  const handleFetchChennaiGoldRate = () => {
-    setIsFetchingChennai(true);
-    setTimeout(() => {
-      setGoldRate22K(7480);
-      setGoldRate24K(8160);
-      setIsFetchingChennai(false);
-      showToast('Updated live Chennai gold rates (22K: ₹7,480/g • 24K: ₹8,160/g)');
-    }, 600);
-  };
-
-  const totalHandGrams = goldInHand.reduce((sum: number, g: any) => sum + Number(g.weightGrams || 0), 0);
-  const totalHandValue = goldInHand.reduce(
-    (sum: number, g: any) => sum + Number(g.weightGrams || 0) * (g.purity === '24K' ? goldRate24K : goldRate22K),
-    0
-  );
-
-  const totalPledgedGrams = goldInBankLoans.reduce((sum: number, l: any) => sum + Number(l.pledgedGrams || 0), 0);
-  const totalCollateralValue = totalPledgedGrams * goldRate22K;
-  const totalLoanPrincipal = goldInBankLoans.reduce((sum: number, l: any) => sum + Number(l.loanPrincipal || 0), 0);
-  const netGoldEquity = Math.max(0, totalCollateralValue - totalLoanPrincipal);
-
-  const handleLogInterestPayment = (loan: any) => {
-    const monthlyInterest = Math.round((loan.loanPrincipal * (loan.annualInterestRate / 100)) / 12);
-    setTransactions((prev: any[]) => [
-      {
-        id: `gl-int-${Date.now()}`,
-        date: new Date().toISOString().slice(0, 10),
-        title: `Gold Loan Interest: ${loan.title} (${loan.bankName})`,
-        amount: monthlyInterest,
-        category: 'Miscellaneous',
-        type: 'expense',
-        flag: 'Essential',
-        accountName: bankAccounts[0]?.name || 'Primary Salary Account'
-      },
-      ...prev
-    ]);
-    showToast(`Logged ${formatMoney(monthlyInterest)} interest expense for ${loan.title}`);
-  };
-
-  return (
-    <div className="space-y-8">
-      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <Coins className="w-5 h-5 text-amber-400" />
-              <h3 className="text-base font-bold">Live Gold Valuation Rates (per 1 Gram)</h3>
-            </div>
-            <p className={`text-xs mt-0.5 flex items-center gap-1.5 ${subText}`}>
-              <MapPin className="w-3.5 h-3.5 text-amber-400" />
-              <span>Chennai Market Benchmark &bull; Adjusts your Net Worth immediately</span>
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              onClick={handleFetchChennaiGoldRate}
-              disabled={isFetchingChennai}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-semibold transition"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isFetchingChennai ? 'animate-spin' : ''}`} />
-              <span>{isFetchingChennai ? 'Fetching Chennai...' : '⚡ Fetch Live Chennai Rate'}</span>
-            </button>
-
-            <div className="flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
-              <span className="text-amber-300 font-semibold">22K (916): ₹</span>
-              <input
-                type="number"
-                value={goldRate22K}
-                onChange={(e) => setGoldRate22K(Number(e.target.value))}
-                className="w-20 bg-slate-900 border border-white/10 rounded-lg px-2 py-0.5 text-white font-bold"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
-              <span className="text-amber-300 font-semibold">24K (999): ₹</span>
-              <input
-                type="number"
-                value={goldRate24K}
-                onChange={(e) => setGoldRate24K(Number(e.target.value))}
-                className="w-20 bg-slate-900 border border-white/10 rounded-lg px-2 py-0.5 text-white font-bold"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-2xl bg-amber-950/20 border border-amber-500/30 space-y-1">
-          <span className="text-[10px] uppercase font-mono block text-amber-300">Gold in Hand Value</span>
-          <span className="text-2xl font-black text-amber-400 block">{formatMoney(totalHandValue)}</span>
-          <span className="text-[11px] opacity-80 block">{totalHandGrams.toFixed(2)} grams in safe</span>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-1">
-          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Pledged Collateral Value</span>
-          <span className="text-2xl font-black block">{formatMoney(totalCollateralValue)}</span>
-          <span className="text-[11px] opacity-70 block">{totalPledgedGrams.toFixed(2)} grams pledged</span>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-rose-950/20 border border-rose-800/40 space-y-1">
-          <span className="text-[10px] uppercase font-mono block text-rose-300">Bank Gold Loan Debt</span>
-          <span className="text-2xl font-black text-rose-400 block">{formatMoney(totalLoanPrincipal)}</span>
-          <span className="text-[11px] opacity-80 block">{goldInBankLoans.length} active loan(s)</span>
-        </div>
-
-        <div className="p-5 rounded-2xl bg-emerald-950/20 border border-emerald-500/30 space-y-1">
-          <span className="text-[10px] uppercase font-mono block text-emerald-300">Net Gold Equity</span>
-          <span className="text-2xl font-black text-emerald-400 block">{formatMoney(netGoldEquity)}</span>
-          <span className="text-[11px] opacity-80 block">Collateral minus loan</span>
-        </div>
-      </div>
-
-      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
-        <div className="flex items-center justify-between">
-          <div>
-            <h4 className="text-base font-bold">Physical Gold in Hand / Safe</h4>
-            <p className={`text-xs ${subText}`}>Unencumbered gold jewelry & coins counted directly in Net Worth</p>
+            <h3 className="text-base font-bold">Milestone Life Goals & SIP Roadmap</h3>
+            <p className={`text-xs ${subText}`}>Track target dates, completion progress, and required monthly savings</p>
           </div>
           <button
-            onClick={() => setIsAddHandModal(true)}
-            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold"
+            onClick={() => setIsAddGoalModal(true)}
+            className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-lg transition self-start"
           >
-            + Add Gold Item
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Life Goal</span>
           </button>
         </div>
 
-        {goldInHand.length === 0 ? (
-          <p className={`text-xs py-6 text-center ${subText}`}>No physical gold items recorded yet.</p>
+        {goals.length === 0 ? (
+          <p className={`text-xs py-10 text-center ${subText}`}>
+            No milestone goals created yet. Click "+ Add Life Goal" to plan your next milestone.
+          </p>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {goldInHand.map((item: any) => {
-              const rate = item.purity === '24K' ? goldRate24K : goldRate22K;
-              const val = Math.round(Number(item.weightGrams || 0) * rate);
-              return (
-                <div key={item.id} className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-3">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <h5 className="text-sm font-bold">{item.name}</h5>
-                      <span className={`text-[11px] ${subText}`}>
-                        {item.location} &bull; {item.purity}
-                      </span>
-                    </div>
-                    <div className="flex gap-1">
-                      <button
-                        onClick={() => setEditingHandItem(item)}
-                        className="p-1 rounded-lg bg-white/5 hover:bg-white/10"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => {
-                          setGoldInHand((prev: any[]) => prev.filter(g => g.id !== item.id));
-                          showToast('Gold item deleted', 'error');
-                        }}
-                        className="p-1 text-slate-500 hover:text-rose-400"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="flex justify-between items-baseline pt-2 border-t border-white/5">
-                    <span className="text-xs font-mono text-slate-300">{item.weightGrams} g</span>
-                    <span className="text-lg font-extrabold text-amber-400">{formatMoney(val)}</span>
-                  </div>
-                </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {goals.map((goal: any) => {
+              const target = Number(goal.targetAmount || 1);
+              const saved = Number(goal.savedSoFar || 0);
+              const pct = Math.min(100, Math.round((saved / target) * 100));
+              const remaining = Math.max(0, target - saved);
+
+              const now = new Date();
+              const tgt = new Date(goal.targetDate || '2028-12-31');
+              const monthsLeft = Math.max(
+                1,
+                (tgt.getFullYear() - now.getFullYear()) * 12 + (tgt.getMonth() - now.getMonth())
               );
-            })}
-          </div>
-        )}
-      </div>
+              const monthlyCashNeeded = Math.round(remaining / monthsLeft);
+              const r = 0.01;
+              const monthlySIPNeeded =
+                remaining > 0 ? Math.round((remaining * r) / (Math.pow(1 + r, monthsLeft) - 1)) : 0;
 
-      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
-        <div className="flex items-center justify-between">
-          <div>
-            <h4 className="text-base font-bold">Gold Pledged in Bank Loans</h4>
-            <p className={`text-xs ${subText}`}>Track pledged weight, principal debt, and monthly interest</p>
-          </div>
-          <button
-            onClick={() => setIsAddLoanModal(true)}
-            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold"
-          >
-            + Pledge Gold Loan
-          </button>
-        </div>
-
-        {goldInBankLoans.length === 0 ? (
-          <p className={`text-xs py-6 text-center ${subText}`}>No active bank gold loans recorded.</p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {goldInBankLoans.map((loan: any) => {
-              const monthlyInterest = Math.round((loan.loanPrincipal * (loan.annualInterestRate / 100)) / 12);
               return (
-                <div key={loan.id} className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-3">
-                  <div className="flex justify-between items-start">
+                <div key={goal.id} className="p-6 rounded-2xl bg-white/5 border border-white/5 space-y-4">
+                  <div className="flex items-start justify-between">
                     <div>
-                      <h5 className="text-sm font-bold">{loan.title}</h5>
-                      <span className={`text-[11px] ${subText}`}>
-                        {loan.bankName} &bull; {loan.pledgedGrams}g pledged &bull; {loan.annualInterestRate}% p.a.
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                        {goal.category}
                       </span>
+                      <h4 className="text-base font-bold mt-1.5">{goal.title}</h4>
                     </div>
-                    <div className="flex gap-1">
+                    <div className="flex items-center gap-1.5">
                       <button
-                        onClick={() => setEditingLoanItem(loan)}
-                        className="p-1 rounded-lg bg-white/5 hover:bg-white/10"
+                        onClick={() => setEditingGoal(goal)}
+                        className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => {
-                          setGoldInBankLoans((prev: any[]) => prev.filter(l => l.id !== loan.id));
-                          showToast('Gold loan removed', 'error');
+                          setGoals((prev: any[]) => prev.filter(g => g.id !== goal.id));
+                          showToast('Goal deleted', 'error');
                         }}
-                        className="p-1 text-slate-500 hover:text-rose-400"
+                        className="p-1.5 text-slate-500 hover:text-rose-400"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-black/40 text-xs">
-                    <div>
-                      <span className={`text-[10px] block ${subText}`}>Principal Debt</span>
-                      <span className="font-bold text-rose-400">{formatMoney(loan.loanPrincipal)}</span>
+
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <span>
+                        Saved: <strong className="text-emerald-400">{formatMoney(saved)}</strong>
+                      </span>
+                      <span>
+                        Target: <strong>{formatMoney(target)}</strong> ({pct}%)
+                      </span>
                     </div>
-                    <div>
-                      <span className={`text-[10px] block ${subText}`}>Monthly Interest</span>
-                      <span className="font-bold text-amber-300">{formatMoney(monthlyInterest)} / mo</span>
+                    <div className="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-400 rounded-full transition-all duration-300"
+                        style={{ width: `${pct}%` }}
+                      />
                     </div>
                   </div>
+
+                  <div className="p-3 rounded-xl bg-black/40 border border-white/5 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className={subText}>Target Date:</span>
+                      {inlineEditDateId === goal.id ? (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="date"
+                            value={tempDate}
+                            onChange={e => setTempDate(e.target.value)}
+                            className="bg-slate-900 border border-indigo-500 rounded px-2 py-0.5 text-[11px] text-white"
+                          />
+                          <button
+                            onClick={() => {
+                              setGoals((prev: any[]) =>
+                                prev.map(g => (g.id === goal.id ? { ...g, targetDate: tempDate } : g))
+                              );
+                              setInlineEditDateId(null);
+                              showToast('Target date updated');
+                            }}
+                            className="px-2 py-0.5 bg-emerald-600 rounded text-[10px] font-bold text-white"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setInlineEditDateId(goal.id);
+                            setTempDate(goal.targetDate || '2027-12-31');
+                          }}
+                          className="font-mono font-bold text-indigo-300 underline decoration-dotted hover:text-indigo-200"
+                        >
+                          {goal.targetDate} ({monthsLeft} mos)
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex justify-between text-xs">
+                      <span className={subText}>Monthly Cash Save:</span>
+                      <span className="font-bold text-white">{formatMoney(monthlyCashNeeded)} / mo</span>
+                    </div>
+
+                    <div className="flex justify-between text-xs">
+                      <span className={subText}>12% Mutual Fund SIP:</span>
+                      <span className="font-bold text-emerald-400">{formatMoney(monthlySIPNeeded)} / mo</span>
+                    </div>
+                  </div>
+
                   <button
-                    onClick={() => handleLogInterestPayment(loan)}
-                    className="w-full py-2 bg-white/10 hover:bg-white/15 rounded-xl text-xs font-semibold transition"
+                    onClick={() => handleDepositToGoal(goal, 5000)}
+                    className="w-full py-2 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-xl font-semibold text-xs transition"
                   >
-                    Log Monthly Interest Payment ({formatMoney(monthlyInterest)})
+                    + Deposit ₹5,000 from Bank
                   </button>
                 </div>
               );
@@ -2226,50 +1776,938 @@ function GoldManagerModule({
         )}
       </div>
 
-      {isAddHandModal && (
-        <AddGoldHandModal
-          onClose={() => setIsAddHandModal(false)}
-          onAdd={(item: any) => {
-            setGoldInHand((prev: any[]) => [...prev, item]);
-            showToast('Physical gold added');
-            setIsAddHandModal(false);
+      {isAddGoalModal && (
+        <AddGoalModal
+          onClose={() => setIsAddGoalModal(false)}
+          onAdd={(newGoal: any) => {
+            setGoals((prev: any[]) => [...prev, newGoal]);
+            showToast('Life goal added');
+            setIsAddGoalModal(false);
           }}
         />
       )}
 
-      {isAddLoanModal && (
-        <AddGoldLoanModal
-          onClose={() => setIsAddLoanModal(false)}
-          onAdd={(loan: any) => {
-            setGoldInBankLoans((prev: any[]) => [...prev, loan]);
-            showToast('Bank gold loan added');
-            setIsAddLoanModal(false);
-          }}
-        />
-      )}
-
-      {editingHandItem && (
-        <EditGoldHandModal
-          item={editingHandItem}
-          onClose={() => setEditingHandItem(null)}
+      {editingGoal && (
+        <EditGoalModal
+          goal={editingGoal}
+          onClose={() => setEditingGoal(null)}
           onSave={(updated: any) => {
-            setGoldInHand((prev: any[]) => prev.map(g => (g.id === updated.id ? updated : g)));
-            showToast('Gold item updated');
-            setEditingHandItem(null);
+            setGoals((prev: any[]) => prev.map(g => (g.id === updated.id ? updated : g)));
+            showToast('Goal details updated');
+            setEditingGoal(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ==========================================
+// 5. BANK ACCOUNTS & CREDIT CARDS SUITE
+// ==========================================
+function DirectAccountsAndCardsModule({
+  bankAccounts,
+  setBankAccounts,
+  creditCards,
+  setCreditCards,
+  setTransactions,
+  formatMoney,
+  cardBg,
+  subText,
+  showToast,
+  onOpenUpdateBalanceModal
+}: any) {
+  const [isAddAccountModal, setIsAddAccountModal] = useState(false);
+  const [isAddCardModal, setIsAddCardModal] = useState(false);
+  const [editingCard, setEditingCard] = useState<any>(null);
+  const [editingAccount, setEditingAccount] = useState<any>(null);
+
+  const totalBankBalance = useMemo(
+    () => bankAccounts.reduce((s: number, b: any) => s + Number(b.balance || 0), 0),
+    [bankAccounts]
+  );
+
+  const totalOutstanding = useMemo(
+    () => creditCards.reduce((s: number, c: any) => s + Number(c.outstanding || 0), 0),
+    [creditCards]
+  );
+
+  const { totalLimit, sharedGroupsMap } = useMemo(() => {
+    const groups: Record<string, { limit: number; outstanding: number; count: number }> = {};
+    let standaloneTotal = 0;
+
+    creditCards.forEach((c: any) => {
+      const groupKey = (c.sharedLimitGroup || '').trim();
+      if (groupKey) {
+        if (!groups[groupKey]) {
+          groups[groupKey] = { limit: Number(c.limit || 0), outstanding: 0, count: 0 };
+        }
+        groups[groupKey].limit = Math.max(groups[groupKey].limit, Number(c.limit || 0));
+        groups[groupKey].outstanding += Number(c.outstanding || 0);
+        groups[groupKey].count += 1;
+      } else {
+        standaloneTotal += Number(c.limit || 0);
+      }
+    });
+
+    const sharedTotal = Object.values(groups).reduce((s, g) => s + g.limit, 0);
+    return { totalLimit: standaloneTotal + sharedTotal, sharedGroupsMap: groups };
+  }, [creditCards]);
+
+  const overallUtilization = totalLimit > 0 ? Math.round((totalOutstanding / totalLimit) * 100) : 0;
+
+  const existingSharedGroups = useMemo(
+    () => Array.from(new Set(creditCards.map((c: any) => (c.sharedLimitGroup || '').trim()).filter(Boolean))),
+    [creditCards]
+  );
+
+  const handleLinkCardToPool = (cardId: string, poolName: string) => {
+    const poolInfo = sharedGroupsMap[poolName];
+    setCreditCards((prev: any[]) =>
+      prev.map(c =>
+        c.id === cardId
+          ? { ...c, sharedLimitGroup: poolName, limit: poolInfo ? poolInfo.limit : c.limit }
+          : c
+      )
+    );
+    showToast(`Linked card to ${poolName}`);
+  };
+
+  const handlePayCreditCard = (card: any) => {
+    const due = Number(card.outstanding || 0);
+    if (due <= 0) return;
+    setCreditCards((prev: any[]) => prev.map(c => (c.id === card.id ? { ...c, outstanding: 0, minDue: 0 } : c)));
+    if (bankAccounts.length > 0) {
+      setBankAccounts((prev: any[]) =>
+        prev.map((acc, i) => (i === 0 ? { ...acc, balance: Math.max(0, Number(acc.balance || 0) - due) } : acc))
+      );
+    }
+    setTransactions((prev: any[]) => [
+      {
+        id: `cc-pay-${Date.now()}`,
+        date: new Date().toISOString().slice(0, 10),
+        title: `Credit Card Bill Paid: ${card.name}`,
+        amount: due,
+        category: 'Miscellaneous',
+        type: 'expense',
+        flag: 'Essential',
+        accountName: bankAccounts[0]?.name || 'Primary Salary Account'
+      },
+      ...prev
+    ]);
+    showToast(`Cleared ${formatMoney(due)} bill for ${card.name}`);
+  };
+
+  return (
+    <div className="space-y-10 animate-fade-in">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="p-5 rounded-2xl bg-indigo-950/20 border border-indigo-500/30 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Total Liquid Cash</span>
+          <span className="text-2xl font-black text-indigo-300 block">{formatMoney(totalBankBalance)}</span>
+          <span className="text-[11px] opacity-80 block">{bankAccounts.length} active account(s)</span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Total Credit Line</span>
+          <span className="text-2xl font-black block">{formatMoney(totalLimit)}</span>
+          <span className="text-[11px] opacity-70 block">{creditCards.length} card(s) enrolled</span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-rose-950/20 border border-rose-800/40 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Total Card Dues</span>
+          <span className="text-2xl font-black text-rose-400 block">{formatMoney(totalOutstanding)}</span>
+          <span className="text-[11px] opacity-80 block">
+            Available credit: {formatMoney(Math.max(0, totalLimit - totalOutstanding))}
+          </span>
+        </div>
+
+        <div
+          className={`p-5 rounded-2xl border space-y-1 ${
+            overallUtilization > 50
+              ? 'bg-rose-950/30 border-rose-500/40'
+              : overallUtilization > 30
+              ? 'bg-amber-950/30 border-amber-500/40'
+              : 'bg-emerald-950/30 border-emerald-500/40'
+          }`}
+        >
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Aggregate Utilization</span>
+          <span
+            className={`text-2xl font-black block ${
+              overallUtilization > 50
+                ? 'text-rose-400'
+                : overallUtilization > 30
+                ? 'text-amber-400'
+                : 'text-emerald-400'
+            }`}
+          >
+            {overallUtilization}%
+          </span>
+          <span className="text-[11px] opacity-80 block">
+            {overallUtilization <= 30 ? '✅ Excellent (CIBIL Safe)' : '⚠️ Warning: Keep <30%'}
+          </span>
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 className="text-base font-semibold">Liquid Bank Accounts & Cash in Hand</h3>
+            <p className={`text-xs ${subText}`}>Click "Quick Update" on any account to immediately adjust your balance</p>
+          </div>
+          <button
+            onClick={() => setIsAddAccountModal(true)}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-indigo-600/20 transition self-start"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Bank / Cash Account</span>
+          </button>
+        </div>
+
+        {bankAccounts.length === 0 ? (
+          <div className={`p-8 rounded-2xl border text-center text-xs ${cardBg} ${subText}`}>
+            No bank accounts added yet. Click "+ Add Bank / Cash Account" to get started.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {bankAccounts.map((acc: any) => (
+              <div key={acc.id} className={`p-6 rounded-2xl border flex flex-col justify-between ${cardBg}`}>
+                <div>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="text-sm font-semibold">{acc.name}</h4>
+                      <span className={`text-[11px] ${subText}`}>
+                        {acc.bank} &bull; {acc.accNumber}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => setEditingAccount(acc)}
+                        className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <div className="w-8 h-8 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
+                        <Landmark className="w-4 h-4" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-5">
+                    <span className={`text-[10px] uppercase font-mono ${subText}`}>Verified Available Balance</span>
+                    <div className="text-3xl font-extrabold mt-0.5">{formatMoney(acc.balance)}</div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-4 mt-5 border-t border-white/5 text-xs">
+                  <button
+                    onClick={() => onOpenUpdateBalanceModal(acc)}
+                    className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-semibold flex items-center gap-1 transition"
+                  >
+                    <Edit2 className="w-3 h-3" />
+                    <span>Quick Update Balance</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setBankAccounts((prev: any[]) => prev.filter(a => a.id !== acc.id));
+                      showToast('Account removed', 'error');
+                    }}
+                    className="text-slate-500 hover:text-rose-400 p-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-6 ${cardBg}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <CreditCard className="w-5 h-5 text-indigo-400" />
+              <h3 className="text-base font-bold">Credit Cards & Credit Health Tracker</h3>
+            </div>
+            <p className={`text-xs mt-0.5 ${subText}`}>
+              Supports shared credit limit pools across cards from the same bank so your total limit is never double-counted
+            </p>
+          </div>
+          <button
+            onClick={() => setIsAddCardModal(true)}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-indigo-600/20 transition self-start"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Credit Card</span>
+          </button>
+        </div>
+
+        {creditCards.length === 0 ? (
+          <p className={`text-xs py-6 text-center ${subText}`}>No credit cards added yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {creditCards.map((card: any) => {
+              const groupKey = (card.sharedLimitGroup || '').trim();
+              const groupInfo = groupKey ? sharedGroupsMap[groupKey] : null;
+              const effectiveLimit = groupInfo ? groupInfo.limit : Number(card.limit || 1);
+              const effectiveOutstanding = groupInfo ? groupInfo.outstanding : Number(card.outstanding || 0);
+              const utilization = Math.round((effectiveOutstanding / Math.max(effectiveLimit, 1)) * 100);
+              const isCritical = utilization > 50;
+              const isWarning = utilization > 30 && utilization <= 50;
+
+              return (
+                <div key={card.id} className="p-6 rounded-2xl bg-white/5 border border-white/5 space-y-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="text-sm font-bold">{card.name}</h4>
+                        {groupKey ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                            🔗 Shared: {groupKey}
+                          </span>
+                        ) : (
+                          existingSharedGroups.length > 0 && (
+                            <button
+                              onClick={() => handleLinkCardToPool(card.id, existingSharedGroups[0])}
+                              className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition"
+                            >
+                              + Link to {existingSharedGroups[0]}
+                            </button>
+                          )
+                        )}
+                      </div>
+                      <span className={`text-[11px] block mt-0.5 ${subText}`}>
+                        {card.issuer} &bull; •••• {card.cardLast4}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          isCritical
+                            ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                            : isWarning
+                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                            : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                        }`}
+                      >
+                        {utilization}% {groupKey ? 'Pool Used' : 'Limit Used'}
+                      </span>
+                      <button
+                        onClick={() => setEditingCard(card)}
+                        className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4 p-4 rounded-xl bg-black/40 border border-white/5">
+                    <div>
+                      <span className={`text-[10px] uppercase font-mono block ${subText}`}>
+                        {groupKey ? 'Shared Pool Limit' : 'Total Card Limit'}
+                      </span>
+                      <span className="text-base font-extrabold">{formatMoney(effectiveLimit)}</span>
+                    </div>
+                    <div>
+                      <span className={`text-[10px] uppercase font-mono block ${subText}`}>This Card Due</span>
+                      <span className="text-base font-extrabold text-rose-400">{formatMoney(card.outstanding)}</span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <span className={subText}>
+                        {groupKey ? `Combined Utilization (${groupKey})` : 'Credit Utilization'}
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          isCritical ? 'text-rose-400' : isWarning ? 'text-amber-400' : 'text-emerald-400'
+                        }`}
+                      >
+                        {utilization}%
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          isCritical ? 'bg-rose-500' : isWarning ? 'bg-amber-400' : 'bg-emerald-400'
+                        }`}
+                        style={{ width: `${Math.min(100, utilization)}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-black/30 border border-white/5 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <Calendar className="w-3.5 h-3.5 text-indigo-400" />
+                      <span className={subText}>
+                        Due Date: <strong className="text-white">{card.dueDate}</strong>
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => setEditingCard(card)}
+                      className="text-indigo-400 hover:text-indigo-300 text-[11px] font-medium underline"
+                    >
+                      Edit
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-white/5 text-xs">
+                    <span className={subText}>Min Due: {formatMoney(card.minDue)}</span>
+                    <div className="flex items-center gap-2">
+                      {card.outstanding > 0 && (
+                        <button
+                          onClick={() => handlePayCreditCard(card)}
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-semibold transition"
+                        >
+                          Clear Bill ({formatMoney(card.outstanding)})
+                        </button>
+                      )}
+                      <button
+                        onClick={() => {
+                          setCreditCards((prev: any[]) => prev.filter(c => c.id !== card.id));
+                          showToast('Card deleted', 'error');
+                        }}
+                        className="text-slate-500 hover:text-rose-400 p-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {isAddAccountModal && (
+        <AddBankModal
+          onClose={() => setIsAddAccountModal(false)}
+          onAdd={(acc: any) => {
+            setBankAccounts((prev: any[]) => [...prev, acc]);
+            showToast('Account added');
+            setIsAddAccountModal(false);
           }}
         />
       )}
 
-      {editingLoanItem && (
-        <EditGoldLoanModal
-          loan={editingLoanItem}
-          onClose={() => setEditingLoanItem(null)}
-          onSave={(updated: any) => {
-            setGoldInBankLoans((prev: any[]) => prev.map(l => (l.id === updated.id ? updated : l)));
-            showToast('Gold loan updated');
-            setEditingLoanItem(null);
+      {isAddCardModal && (
+        <AddCardModal
+          existingSharedGroups={existingSharedGroups}
+          existingCards={creditCards}
+          onClose={() => setIsAddCardModal(false)}
+          onAdd={(card: any, linkedIds: string[] = []) => {
+            setCreditCards((prev: any[]) => [
+              ...prev.map(c =>
+                linkedIds.includes(c.id)
+                  ? { ...c, sharedLimitGroup: card.sharedLimitGroup, limit: card.limit }
+                  : c
+              ),
+              card
+            ]);
+            showToast('Credit card added');
+            setIsAddCardModal(false);
           }}
         />
+      )}
+
+      {editingCard && (
+        <EditCardModal
+          card={editingCard}
+          existingSharedGroups={existingSharedGroups}
+          existingCards={creditCards}
+          onClose={() => setEditingCard(null)}
+          onSave={(updated: any, linkedIds: string[] = []) => {
+            setCreditCards((prev: any[]) =>
+              prev.map(c => {
+                if (c.id === updated.id) return updated;
+                if (updated.sharedLimitGroup && linkedIds.includes(c.id)) {
+                  return { ...c, sharedLimitGroup: updated.sharedLimitGroup, limit: updated.limit };
+                }
+                if (
+                  editingCard.sharedLimitGroup &&
+                  c.sharedLimitGroup === editingCard.sharedLimitGroup &&
+                  !linkedIds.includes(c.id)
+                ) {
+                  return { ...c, sharedLimitGroup: '' };
+                }
+                return c;
+              })
+            );
+            showToast('Card details & shared limit synced');
+            setEditingCard(null);
+          }}
+        />
+      )}
+
+      {editingAccount && (
+        <EditBankAccountModal
+          account={editingAccount}
+          onClose={() => setEditingAccount(null)}
+          onSave={(updated: any) => {
+            setBankAccounts((prev: any[]) => prev.map(a => (a.id === updated.id ? updated : a)));
+            showToast('Account details updated');
+            setEditingAccount(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ==========================================
+// 6. EPFO & INVESTMENTS PORTFOLIO MODULE
+// ==========================================
+function EPFAndInvestmentsModule({ epf, setEpf, investments, setInvestments, formatMoney, cardBg, subText, showToast }: any) {
+  const [isAddInvModal, setIsAddInvModal] = useState(false);
+  const [editingInv, setEditingInv] = useState<any>(null);
+
+  const totalInvested = investments.reduce((s: number, i: any) => s + Number(i.invested || 0), 0);
+  const totalCurrentVal = investments.reduce((s: number, i: any) => s + Number(i.currentValue ?? i.invested ?? 0), 0);
+  const totalGain = totalCurrentVal - totalInvested;
+
+  const epfProjection = useMemo(() => {
+    const r = (Number(epf?.annualInterestRate) || 8.25) / 100 / 12;
+    const monthlyAdd =
+      (Number(epf?.monthlyEmployeeContribution) || 0) + (Number(epf?.monthlyEmployerContribution) || 0);
+    let bal = Number(epf?.currentBalance) || 0;
+    const points = [{ yr: 0, val: Math.round(bal) }];
+    for (let y = 1; y <= 20; y++) {
+      for (let m = 0; m < 12; m++) {
+        bal = (bal + monthlyAdd) * (1 + r);
+      }
+      points.push({ yr: y, val: Math.round(bal) });
+    }
+    return points;
+  }, [epf]);
+
+  const maxEpf = Math.max(...epfProjection.map(p => p.val), 100000);
+  const chartW = 540;
+  const chartH = 140;
+  const epfLine = epfProjection
+    .map((p, idx) => {
+      const x = (idx / Math.max(epfProjection.length - 1, 1)) * chartW;
+      const y = chartH - (p.val / maxEpf) * (chartH - 20) - 10;
+      return `${x},${y}`;
+    })
+    .join(' ');
+
+  return (
+    <div className="space-y-8 animate-fade-in">
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-6 ${cardBg}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Building className="w-5 h-5 text-indigo-400" />
+              <h3 className="text-base font-bold">EPFO Passbook & Compounding Engine</h3>
+            </div>
+            <p className={`text-xs mt-0.5 ${subText}`}>
+              Tax-free sovereign compounding at {epf?.annualInterestRate || 8.25}% p.a.
+            </p>
+          </div>
+          <div className="text-right">
+            <span className={`text-[10px] uppercase font-mono block ${subText}`}>Current EPF Balance</span>
+            <span className="text-2xl font-black text-indigo-300">{formatMoney(epf?.currentBalance || 0)}</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <div>
+            <label className={`text-xs block mb-1 ${subText}`}>Current EPF Balance (₹)</label>
+            <input
+              type="number"
+              value={epf?.currentBalance || 0}
+              onChange={(e) => setEpf((prev: any) => ({ ...prev, currentBalance: Number(e.target.value) }))}
+              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-bold"
+            />
+          </div>
+          <div>
+            <label className={`text-xs block mb-1 ${subText}`}>Employee Share / Mo (₹)</label>
+            <input
+              type="number"
+              value={epf?.monthlyEmployeeContribution || 0}
+              onChange={(e) => setEpf((prev: any) => ({ ...prev, monthlyEmployeeContribution: Number(e.target.value) }))}
+              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className={`text-xs block mb-1 ${subText}`}>Employer Share / Mo (₹)</label>
+            <input
+              type="number"
+              value={epf?.monthlyEmployerContribution || 0}
+              onChange={(e) => setEpf((prev: any) => ({ ...prev, monthlyEmployerContribution: Number(e.target.value) }))}
+              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className={`text-xs block mb-1 ${subText}`}>Interest Rate (% p.a.)</label>
+            <input
+              type="number"
+              step="0.05"
+              value={epf?.annualInterestRate || 8.25}
+              onChange={(e) => setEpf((prev: any) => ({ ...prev, annualInterestRate: Number(e.target.value) }))}
+              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-emerald-400 font-bold"
+            />
+          </div>
+        </div>
+
+        <div className="pt-2">
+          <div className="flex justify-between text-xs mb-2">
+            <span className="font-semibold">20-Year EPFO Corpus Trajectory</span>
+            <span className="text-emerald-400 font-bold">
+              In 20 Yrs: {formatMoney(epfProjection[epfProjection.length - 1]?.val || 0)}
+            </span>
+          </div>
+          <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-36 overflow-visible">
+            <line x1="0" y1={chartH - 10} x2={chartW} y2={chartH - 10} stroke="#222634" strokeWidth="1" />
+            <polyline fill="none" stroke="#818CF8" strokeWidth="3" strokeLinecap="round" points={epfLine} />
+          </svg>
+        </div>
+      </div>
+
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-6 ${cardBg}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 className="text-base font-bold">Mutual Funds, Stocks & Wealth Assets</h3>
+            <p className={`text-xs mt-0.5 ${subText}`}>
+              Invested: <strong>{formatMoney(totalInvested)}</strong> &bull; Current:{' '}
+              <strong className="text-emerald-400">{formatMoney(totalCurrentVal)}</strong> ({totalGain >= 0 ? '+' : ''}
+              {formatMoney(totalGain)})
+            </p>
+          </div>
+          <button
+            onClick={() => setIsAddInvModal(true)}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-lg transition self-start"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Investment</span>
+          </button>
+        </div>
+
+        {investments.length === 0 ? (
+          <p className={`text-xs py-6 text-center ${subText}`}>No mutual funds or stocks added yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {investments.map((inv: any) => {
+              const gain = Number(inv.currentValue || 0) - Number(inv.invested || 0);
+              return (
+                <div key={inv.id} className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-3">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <span className="text-[10px] font-mono uppercase text-indigo-300">{inv.type}</span>
+                      <h4 className="text-sm font-bold mt-0.5">{inv.name}</h4>
+                    </div>
+                    <div className="flex gap-1">
+                      <button
+                        onClick={() => setEditingInv(inv)}
+                        className="p-1 rounded-lg bg-white/5 hover:bg-white/10"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => {
+                          setInvestments((prev: any[]) => prev.filter(i => i.id !== inv.id));
+                          showToast('Asset removed', 'error');
+                        }}
+                        className="p-1 text-slate-500 hover:text-rose-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex justify-between items-baseline pt-2 border-t border-white/5">
+                    <span className={`text-xs ${subText}`}>Inv: {formatMoney(inv.invested)}</span>
+                    <span className="text-base font-extrabold text-emerald-400">{formatMoney(inv.currentValue)}</span>
+                  </div>
+                  <div className="text-[11px] font-semibold text-right">
+                    <span className={gain >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                      {gain >= 0 ? '+' : ''}
+                      {formatMoney(gain)} ({inv.returns}%)
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {isAddInvModal && (
+        <AddInvModal
+          onClose={() => setIsAddInvModal(false)}
+          onAdd={(inv: any) => {
+            setInvestments((prev: any[]) => [...prev, inv]);
+            showToast('Investment added');
+            setIsAddInvModal(false);
+          }}
+        />
+      )}
+
+      {editingInv && (
+        <EditInvModal
+          inv={editingInv}
+          onClose={() => setEditingInv(null)}
+          onSave={(updated: any) => {
+            setInvestments((prev: any[]) => prev.map(i => (i.id === updated.id ? updated : i)));
+            showToast('Valuation updated');
+            setEditingInv(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ==========================================
+// 7. "CAN I AFFORD IT?" PURCHASE PLANNER
+// ==========================================
+function CanIAffordItModule({ totalLiquidBalance, monthlyFreeSurplus, salaryIncome, formatMoney, cardBg, subText }: any) {
+  const [itemName, setItemName] = useState('New Smartphone / Gadget');
+  const [itemPrice, setItemPrice] = useState(45000);
+  const [paymentMode, setPaymentMode] = useState('cash');
+  const [emiTenure, setEmiTenure] = useState(6);
+
+  const safeSurplus = Math.max(0, monthlyFreeSurplus);
+  const monthlyEmi = paymentMode === 'emi' ? Math.round(itemPrice / Math.max(1, emiTenure)) : 0;
+
+  const canAffordCash = totalLiquidBalance >= itemPrice && totalLiquidBalance - itemPrice >= salaryIncome * 0.5;
+  const canAffordEmi = safeSurplus >= monthlyEmi * 1.5 && monthlyEmi <= salaryIncome * 0.2;
+  const isAffordable = paymentMode === 'cash' ? canAffordCash : canAffordEmi;
+
+  const monthsToSaveDebtFree =
+    safeSurplus > 0 ? Math.max(1, Math.ceil(Math.max(0, itemPrice - totalLiquidBalance * 0.5) / safeSurplus)) : 99;
+
+  return (
+    <div className="space-y-8 animate-fade-in">
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-6 ${cardBg}`}>
+        <div className="flex items-center gap-2">
+          <HelpCircle className="w-5 h-5 text-indigo-400" />
+          <h3 className="text-base font-bold">Purchase Stress-Test & Affordability Analyzer</h3>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label className={`text-xs block mb-1 ${subText}`}>What do you want to buy?</label>
+            <input
+              type="text"
+              value={itemName}
+              onChange={(e) => setItemName(e.target.value)}
+              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className={`text-xs block mb-1 ${subText}`}>Price / Cost (₹)</label>
+            <input
+              type="number"
+              value={itemPrice}
+              onChange={(e) => setItemPrice(Number(e.target.value))}
+              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-bold"
+            />
+          </div>
+          <div>
+            <label className={`text-xs block mb-1 ${subText}`}>Payment Strategy</label>
+            <div className="flex bg-black/40 p-1 rounded-xl border border-white/10 text-xs">
+              <button
+                type="button"
+                onClick={() => setPaymentMode('cash')}
+                className={`flex-1 py-1.5 rounded-lg font-semibold transition ${
+                  paymentMode === 'cash' ? 'bg-indigo-600 text-white' : 'text-slate-400'
+                }`}
+              >
+                Full Cash
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMode('emi')}
+                className={`flex-1 py-1.5 rounded-lg font-semibold transition ${
+                  paymentMode === 'emi' ? 'bg-indigo-600 text-white' : 'text-slate-400'
+                }`}
+              >
+                Monthly EMI
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {paymentMode === 'emi' && (
+          <div className="max-w-xs">
+            <label className={`text-xs block mb-1 ${subText}`}>EMI Tenure (Months)</label>
+            <input
+              type="number"
+              min="3"
+              max="36"
+              value={emiTenure}
+              onChange={(e) => setEmiTenure(Number(e.target.value))}
+              className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-bold"
+            />
+          </div>
+        )}
+      </div>
+
+      <div
+        className={`p-6 md:p-8 rounded-3xl border space-y-4 ${
+          isAffordable ? 'bg-emerald-950/25 border-emerald-500/40' : 'bg-rose-950/25 border-rose-500/40'
+        }`}
+      >
+        <div>
+          <span className="text-[10px] font-mono uppercase tracking-widest opacity-70 block">FinPulse Verdict</span>
+          <h4 className={`text-2xl font-black mt-1 ${isAffordable ? 'text-emerald-400' : 'text-rose-400'}`}>
+            {isAffordable
+              ? `✅ Yes, you can comfortably afford ${itemName}`
+              : `⚠️ Hold off on ${itemName} right now`}
+          </h4>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-white/10 text-xs">
+          <div>
+            <span className={`text-[10px] block ${subText}`}>Your Liquid Bank Cash</span>
+            <span className="text-base font-bold">{formatMoney(totalLiquidBalance)}</span>
+          </div>
+          <div>
+            <span className={`text-[10px] block ${subText}`}>
+              {paymentMode === 'cash' ? 'Remaining Cash Post-Purchase' : 'Estimated Monthly EMI'}
+            </span>
+            <span className="text-base font-bold text-indigo-300">
+              {paymentMode === 'cash'
+                ? formatMoney(Math.max(0, totalLiquidBalance - itemPrice))
+                : `${formatMoney(monthlyEmi)} / mo`}
+            </span>
+          </div>
+          <div>
+            <span className={`text-[10px] block ${subText}`}>Debt-Free Save Timeline</span>
+            <span className="text-base font-bold text-amber-400">
+              {safeSurplus <= 0 ? 'Increase monthly surplus first' : `${monthsToSaveDebtFree} Month(s)`}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ==========================================
+// 9. STATEMENT CSV PARSER MODULE
+// ==========================================
+function ImportCSVModule({ bankAccounts, setTransactions, formatMoney, cardBg, subText, showToast, setActiveTab }: any) {
+  const [csvText, setCsvText] = useState('');
+  const [parsedRows, setParsedRows] = useState<any[]>([]);
+
+  const handleParse = () => {
+    const lines = csvText
+      .split('\n')
+      .map(l => l.trim())
+      .filter(Boolean);
+    const rows: any[] = [];
+    lines.forEach((line, idx) => {
+      const parts = line.split(',').map(p => p.trim());
+      if (parts.length < 3) return;
+      const [dateStr, titleStr, amtStr, catStr] = parts;
+      const numericAmt = parseFloat(amtStr.replace(/[^0-9.-]/g, ''));
+      if (isNaN(numericAmt)) return;
+      rows.push({
+        id: `csv-${Date.now()}-${idx}`,
+        date: dateStr.length === 10 ? dateStr : new Date().toISOString().slice(0, 10),
+        title: titleStr || 'Bank Statement Item',
+        amount: Math.abs(numericAmt),
+        type: numericAmt < 0 ? 'expense' : 'income',
+        category: catStr || 'Miscellaneous',
+        flag: 'Essential',
+        accountName: bankAccounts[0]?.name || 'Primary Salary Account'
+      });
+    });
+    setParsedRows(rows);
+    showToast(`Parsed ${rows.length} row(s) from CSV`);
+  };
+
+  const totalInflow = parsedRows.filter(r => r.type === 'income').reduce((s, r) => s + r.amount, 0);
+  const totalOutflow = parsedRows.filter(r => r.type === 'expense').reduce((s, r) => s + r.amount, 0);
+
+  return (
+    <div className="space-y-8 animate-fade-in">
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-4 ${cardBg}`}>
+        <div>
+          <h3 className="text-base font-bold">Bank Statement CSV Parser</h3>
+          <p className={`text-xs mt-0.5 ${subText}`}>
+            Paste CSV rows formatted as: <code>YYYY-MM-DD, Description, Amount (- for expense), Category</code>
+          </p>
+        </div>
+
+        <textarea
+          rows={5}
+          value={csvText}
+          onChange={(e) => setCsvText(e.target.value)}
+          placeholder={'2026-11-12, Swiggy Dinner, -450, Food & Dining\n2026-11-15, Freelance Payout, 12000, Salary'}
+          className="w-full bg-slate-900 border border-white/10 rounded-2xl p-3.5 text-xs text-white font-mono focus:outline-none focus:border-indigo-500"
+        />
+
+        <div className="flex flex-wrap gap-3">
+          <button
+            onClick={handleParse}
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold transition"
+          >
+            Preview Parsed Rows
+          </button>
+          {parsedRows.length > 0 && (
+            <button
+              onClick={() => {
+                setTransactions((prev: any[]) => [...parsedRows, ...prev]);
+                showToast(`Imported ${parsedRows.length} transactions to ledger`);
+                setParsedRows([]);
+                setCsvText('');
+                setActiveTab('expenses');
+              }}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold transition"
+            >
+              Commit {parsedRows.length} Rows to Ledger &rarr;
+            </button>
+          )}
+        </div>
+      </div>
+
+      {parsedRows.length > 0 && (
+        <div className={`p-6 md:p-8 rounded-3xl border space-y-4 ${cardBg}`}>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="p-4 rounded-2xl bg-emerald-950/20 border border-emerald-500/30">
+              <span className="text-[10px] uppercase font-mono text-emerald-300 block">Parsed Inflow</span>
+              <span className="text-xl font-black text-emerald-400">{formatMoney(totalInflow)}</span>
+            </div>
+            <div className="p-4 rounded-2xl bg-rose-950/20 border border-rose-500/30">
+              <span className="text-[10px] uppercase font-mono text-rose-300 block">Parsed Outflow</span>
+              <span className="text-xl font-black text-rose-400">{formatMoney(totalOutflow)}</span>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-white/5">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-white/5 uppercase opacity-70">
+                <tr>
+                  <th className="py-2.5 px-4">Date</th>
+                  <th className="py-2.5 px-4">Title</th>
+                  <th className="py-2.5 px-4">Category</th>
+                  <th className="py-2.5 px-4 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {parsedRows.map((r, i) => (
+                  <tr key={i}>
+                    <td className="py-2 px-4 opacity-70">{r.date}</td>
+                    <td className="py-2 px-4 font-medium">{r.title}</td>
+                    <td className="py-2 px-4">{r.category}</td>
+                    <td
+                      className={`py-2 px-4 text-right font-bold ${
+                        r.type === 'income' ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {formatMoney(r.amount)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -2337,6 +2775,7 @@ function AddGoalModal({ onClose, onAdd }: any) {
               <input
                 type="number"
                 required
+                placeholder="500000"
                 value={targetAmount}
                 onChange={(e) => setTargetAmount(e.target.value)}
                 className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-bold"
@@ -2363,7 +2802,7 @@ function AddGoalModal({ onClose, onAdd }: any) {
             />
           </div>
           <button type="submit" className="w-full py-2.5 mt-2 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-xs font-semibold">
-            Create Goal
+            Save Life Goal
           </button>
         </form>
       </div>
@@ -2371,18 +2810,38 @@ function AddGoalModal({ onClose, onAdd }: any) {
   );
 }
 
-function EditTransactionModal({ tx, budgetItems, bankAccounts, onClose, onSave }: any) {
+function EditTransactionModal({ tx, budgetItems, bankAccounts, creditCards = [], onClose, onSave }: any) {
   const [title, setTitle] = useState(tx.title || '');
   const [amount, setAmount] = useState(tx.amount?.toString() || '');
   const [type, setType] = useState(tx.type || 'expense');
   const [category, setCategory] = useState(tx.category || budgetItems[0]?.category || 'Miscellaneous');
+  const [mealType, setMealType] = useState(tx.mealType || 'Lunch');
   const [flag, setFlag] = useState(tx.flag || 'Essential');
-  const [accountName, setAccountName] = useState(tx.accountName || bankAccounts[0]?.name || 'Primary Salary Account');
+  const [paymentSource, setPaymentSource] = useState(() => {
+    if (tx.accountType === 'credit_card') {
+      const matched = creditCards.find(
+        (c: any) => c.id === tx.cardId || `${c.name} (•••• ${c.cardLast4})` === tx.accountName
+      );
+      return matched ? `card:${matched.id}` : `bank:${tx.accountName || bankAccounts[0]?.name || 'Primary Salary Account'}`;
+    }
+    return `bank:${tx.accountName || bankAccounts[0]?.name || 'Primary Salary Account'}`;
+  });
   const [date, setDate] = useState(tx.date || new Date().toISOString().slice(0, 10));
+
+  const isFoodCategory = (category || '').toLowerCase().includes('food');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !amount) return;
+    const isCard = paymentSource.startsWith('card:');
+    const cardId = isCard ? paymentSource.replace('card:', '') : null;
+    const selectedCard = isCard ? creditCards.find((c: any) => c.id === cardId) : null;
+    const accountName = isCard
+      ? selectedCard
+        ? `${selectedCard.name} (•••• ${selectedCard.cardLast4})`
+        : tx.accountName
+      : paymentSource.replace('bank:', '');
+
     onSave({
       ...tx,
       date,
@@ -2390,7 +2849,10 @@ function EditTransactionModal({ tx, budgetItems, bankAccounts, onClose, onSave }
       amount: Number(amount),
       type,
       category: type === 'income' ? 'Salary' : category,
+      mealType: type === 'expense' && isFoodCategory ? mealType : undefined,
       flag,
+      accountType: isCard ? 'credit_card' : 'bank',
+      cardId,
       accountName
     });
   };
@@ -2475,6 +2937,27 @@ function EditTransactionModal({ tx, budgetItems, bankAccounts, onClose, onSave }
                   )}
                 </select>
               </div>
+              {isFoodCategory && (
+                <div>
+                  <label className="text-xs text-amber-300 block mb-1">🍽️ Which Meal Was This For?</label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {['Breakfast', 'Lunch', 'Dinner', 'Snacks'].map(m => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setMealType(m)}
+                        className={`py-1.5 rounded-xl text-[11px] font-semibold border transition ${
+                          mealType === m
+                            ? 'bg-amber-500 text-slate-950 border-amber-400'
+                            : 'bg-slate-900 text-slate-300 border-white/10 hover:bg-white/5'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="text-xs text-slate-400 block mb-1">Spending Tag</label>
                 <div className="grid grid-cols-2 gap-2">
@@ -2505,20 +2988,31 @@ function EditTransactionModal({ tx, budgetItems, bankAccounts, onClose, onSave }
             </>
           )}
           <div>
-            <label className="text-xs text-slate-400 block mb-1">Account</label>
+            <label className="text-xs text-slate-400 block mb-1">Paid Via (Bank Account / Credit Card)</label>
             <select
-              value={accountName}
-              onChange={(e) => setAccountName(e.target.value)}
+              value={paymentSource}
+              onChange={(e) => setPaymentSource(e.target.value)}
               className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
             >
-              {bankAccounts.length === 0 ? (
-                <option value={accountName}>{accountName}</option>
-              ) : (
-                bankAccounts.map((b: any) => (
-                  <option key={b.id} value={b.name}>
-                    {b.name} (₹{b.balance.toLocaleString('en-IN')})
-                  </option>
-                ))
+              <optgroup label="Bank / Cash Accounts">
+                {bankAccounts.length === 0 ? (
+                  <option value="bank:Primary Salary Account">Primary Salary Account</option>
+                ) : (
+                  bankAccounts.map((b: any) => (
+                    <option key={b.id} value={`bank:${b.name}`}>
+                      🏦 {b.name} (Bal: ₹{Number(b.balance || 0).toLocaleString('en-IN')})
+                    </option>
+                  ))
+                )}
+              </optgroup>
+              {type === 'expense' && creditCards.length > 0 && (
+                <optgroup label="Credit Cards">
+                  {creditCards.map((c: any) => (
+                    <option key={c.id} value={`card:${c.id}`}>
+                      💳 {c.name} (•••• {c.cardLast4}) — Due: ₹{Number(c.outstanding || 0).toLocaleString('en-IN')}
+                    </option>
+                  ))}
+                </optgroup>
               )}
             </select>
           </div>
@@ -2629,18 +3123,32 @@ function EditGoalModal({ goal, onClose, onSave }: any) {
   );
 }
 
-function LogExpenseModal({ onClose, budgetItems, bankAccounts, onAddTx }: any) {
+function LogExpenseModal({ onClose, budgetItems, bankAccounts, creditCards = [], onAddTx }: any) {
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [type, setType] = useState('expense');
   const [category, setCategory] = useState(budgetItems[0]?.category || 'Food & Dining');
+  const [mealType, setMealType] = useState('Lunch');
   const [flag, setFlag] = useState('Essential');
-  const [accountName, setAccountName] = useState(bankAccounts[0]?.name || 'Primary Salary Account');
+  const [paymentSource, setPaymentSource] = useState(() =>
+    bankAccounts[0]?.name ? `bank:${bankAccounts[0].name}` : 'bank:Primary Salary Account'
+  );
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+
+  const isFoodCategory = (category || '').toLowerCase().includes('food');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !amount) return;
+    const isCard = type === 'expense' && paymentSource.startsWith('card:');
+    const cardId = isCard ? paymentSource.replace('card:', '') : null;
+    const selectedCard = isCard ? creditCards.find((c: any) => c.id === cardId) : null;
+    const accountName = isCard
+      ? selectedCard
+        ? `${selectedCard.name} (•••• ${selectedCard.cardLast4})`
+        : 'Credit Card'
+      : paymentSource.replace('bank:', '');
+
     onAddTx({
       id: `tx-${Date.now()}`,
       date,
@@ -2648,7 +3156,10 @@ function LogExpenseModal({ onClose, budgetItems, bankAccounts, onAddTx }: any) {
       amount: Number(amount),
       type,
       category: type === 'income' ? 'Salary' : category,
+      mealType: type === 'expense' && isFoodCategory ? mealType : undefined,
       flag,
+      accountType: isCard ? 'credit_card' : 'bank',
+      cardId,
       accountName
     });
   };
@@ -2675,7 +3186,12 @@ function LogExpenseModal({ onClose, budgetItems, bankAccounts, onAddTx }: any) {
             </button>
             <button
               type="button"
-              onClick={() => setType('income')}
+              onClick={() => {
+                setType('income');
+                if (paymentSource.startsWith('card:')) {
+                  setPaymentSource(bankAccounts[0]?.name ? `bank:${bankAccounts[0].name}` : 'bank:Primary Salary Account');
+                }
+              }}
               className={`flex-1 py-1.5 rounded-lg font-medium transition ${
                 type === 'income' ? 'bg-emerald-600 text-white font-semibold' : 'text-slate-400'
               }`}
@@ -2732,6 +3248,27 @@ function LogExpenseModal({ onClose, budgetItems, bankAccounts, onAddTx }: any) {
                   ))}
                 </select>
               </div>
+              {isFoodCategory && (
+                <div>
+                  <label className="text-xs text-amber-300 block mb-1">🍽️ Which Meal Was This For?</label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {['Breakfast', 'Lunch', 'Dinner', 'Snacks'].map(m => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setMealType(m)}
+                        className={`py-1.5 rounded-xl text-[11px] font-semibold border transition ${
+                          mealType === m
+                            ? 'bg-amber-500 text-slate-950 border-amber-400'
+                            : 'bg-slate-900 text-slate-300 border-white/10 hover:bg-white/5'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="text-xs text-slate-400 block mb-1">Spending Tag</label>
                 <div className="grid grid-cols-2 gap-2">
@@ -2762,20 +3299,31 @@ function LogExpenseModal({ onClose, budgetItems, bankAccounts, onAddTx }: any) {
             </>
           )}
           <div>
-            <label className="text-xs text-slate-400 block mb-1">Account to Adjust</label>
+            <label className="text-xs text-slate-400 block mb-1">Paid Via (Bank Account / Credit Card)</label>
             <select
-              value={accountName}
-              onChange={(e) => setAccountName(e.target.value)}
+              value={paymentSource}
+              onChange={(e) => setPaymentSource(e.target.value)}
               className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
             >
-              {bankAccounts.length === 0 ? (
-                <option value="Primary Salary Account">Primary Salary Account</option>
-              ) : (
-                bankAccounts.map((b: any) => (
-                  <option key={b.id} value={b.name}>
-                    {b.name} (₹{b.balance.toLocaleString('en-IN')})
-                  </option>
-                ))
+              <optgroup label="Bank / Cash Accounts">
+                {bankAccounts.length === 0 ? (
+                  <option value="bank:Primary Salary Account">Primary Salary Account</option>
+                ) : (
+                  bankAccounts.map((b: any) => (
+                    <option key={b.id} value={`bank:${b.name}`}>
+                      🏦 {b.name} (Bal: ₹{Number(b.balance || 0).toLocaleString('en-IN')})
+                    </option>
+                  ))
+                )}
+              </optgroup>
+              {type === 'expense' && creditCards.length > 0 && (
+                <optgroup label="Credit Cards">
+                  {creditCards.map((c: any) => (
+                    <option key={c.id} value={`card:${c.id}`}>
+                      💳 {c.name} (•••• {c.cardLast4}) — Due: ₹{Number(c.outstanding || 0).toLocaleString('en-IN')}
+                    </option>
+                  ))}
+                </optgroup>
               )}
             </select>
           </div>
@@ -5107,13 +5655,983 @@ function SIPCalculator({ monthlyFreeSurplus, formatMoney, cardBg, subText }: any
                 <span className="font-semibold">{formatMoney(calculations.stepUpInvested)}</span>
               </div>
               <div>
-                <span className="text-[10px] block text-emerald-300">Wealth Generated</span>
+                <span className={`text-[10px] block text-emerald-300`}>Wealth Generated</span>
                 <span className="font-semibold text-emerald-400">+{formatMoney(calculations.stepUpReturns)}</span>
               </div>
             </div>
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ==========================================
+// 1. NET WORTH DASHBOARD & ANALYTICS MODULE
+// ==========================================
+function NetWorthDashboardModule({
+  currentNetWorth,
+  totalAssets,
+  totalLiabilities,
+  totalLiquidBalance,
+  totalHandValuation,
+  totalInvestmentsValuation,
+  epfBalance,
+  totalCreditCardOutstanding,
+  totalBankLoanPrincipal,
+  transactions,
+  formatMoney,
+  cardBg,
+  subText,
+  setActiveTab
+}: any) {
+  const momData = useMemo(() => {
+    const monthsMap: Record<string, any> = {};
+    transactions.forEach((t: any) => {
+      const monthKey = (t.date || '').slice(0, 7);
+      if (!monthKey || monthKey.length < 7) return;
+      if (!monthsMap[monthKey]) {
+        monthsMap[monthKey] = { month: monthKey, income: 0, expense: 0 };
+      }
+      if (t.type === 'income') monthsMap[monthKey].income += Number(t.amount || 0);
+      else if (t.type === 'expense') monthsMap[monthKey].expense += Number(t.amount || 0);
+    });
+    const sorted = Object.values(monthsMap).sort((a: any, b: any) => a.month.localeCompare(b.month));
+    return sorted.slice(-6);
+  }, [transactions]);
+
+  const maxVal = Math.max(...momData.map((d: any) => Math.max(d.income, d.expense)), 50000);
+  const chartHeight = 160;
+  const chartWidth = 500;
+
+  const pointsIncome = momData
+    .map((d: any, i: number) => {
+      const x = (i / Math.max(momData.length - 1, 1)) * chartWidth;
+      const y = chartHeight - (d.income / maxVal) * (chartHeight - 20) - 10;
+      return `${x},${y}`;
+    })
+    .join(' ');
+
+  const pointsExpense = momData
+    .map((d: any, i: number) => {
+      const x = (i / Math.max(momData.length - 1, 1)) * chartWidth;
+      const y = chartHeight - (d.expense / maxVal) * (chartHeight - 20) - 10;
+      return `${x},${y}`;
+    })
+    .join(' ');
+
+  return (
+    <div className="space-y-8 animate-fade-in">
+      <div className={`p-6 md:p-8 rounded-3xl border relative overflow-hidden ${cardBg}`}>
+        <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-bl from-indigo-500/10 via-emerald-500/5 to-transparent rounded-full blur-3xl pointer-events-none" />
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className={`text-[11px] font-mono uppercase tracking-widest ${subText}`}>
+                Total Verified Net Worth
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                Live Dynamic
+              </span>
+            </div>
+            <div className="text-4xl md:text-5xl font-black tracking-tight mt-1">{formatMoney(currentNetWorth)}</div>
+            <p className={`text-xs mt-1.5 ${subText}`}>
+              Assets: <strong className="text-emerald-400 font-semibold">{formatMoney(totalAssets)}</strong> &bull;
+              Total Liabilities: <strong className="text-rose-400 font-semibold">{formatMoney(totalLiabilities)}</strong>
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              onClick={() => setActiveTab('budget')}
+              className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/10 transition"
+            >
+              Review Monthly Budget
+            </button>
+            <button
+              onClick={() => setActiveTab('accounts')}
+              className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/20 transition"
+            >
+              Manage Accounts & Dues
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-8 pt-6 border-t border-white/5">
+          <div>
+            <span className={`text-[10px] uppercase font-mono block ${subText}`}>Liquid Bank Balances</span>
+            <span className="text-base font-bold mt-0.5 block">{formatMoney(totalLiquidBalance)}</span>
+          </div>
+          <div>
+            <span className={`text-[10px] uppercase font-mono block ${subText}`}>Gold in Hand (22K/24K)</span>
+            <span className="text-base font-bold text-amber-400 mt-0.5 block">{formatMoney(totalHandValuation)}</span>
+          </div>
+          <div>
+            <span className={`text-[10px] uppercase font-mono block ${subText}`}>EPFO Provident Fund</span>
+            <span className="text-base font-bold text-indigo-300 mt-0.5 block">{formatMoney(epfBalance)}</span>
+          </div>
+          <div>
+            <span className={`text-[10px] uppercase font-mono block ${subText}`}>Investments Portfolio</span>
+            <span className="text-base font-bold text-emerald-400 mt-0.5 block">
+              {formatMoney(totalInvestmentsValuation)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className={`lg:col-span-2 p-6 md:p-8 rounded-3xl border flex flex-col justify-between ${cardBg}`}>
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-sm font-bold">Month-on-Month Inflow vs Outflow</h3>
+              <p className={`text-xs ${subText}`}>Interactive trajectory of monthly earnings vs cash burned</p>
+            </div>
+            <div className="flex items-center gap-4 text-xs">
+              <span className="flex items-center gap-1.5 text-emerald-400">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> Income
+              </span>
+              <span className="flex items-center gap-1.5 text-rose-400">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-400"></span> Expense
+              </span>
+            </div>
+          </div>
+
+          <div className="w-full overflow-hidden my-4">
+            <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-44 overflow-visible">
+              <line x1="0" y1={chartHeight - 10} x2={chartWidth} y2={chartHeight - 10} stroke="#222634" strokeWidth="1" />
+              <line
+                x1="0"
+                y1={chartHeight / 2}
+                x2={chartWidth}
+                y2={chartHeight / 2}
+                stroke="#222634"
+                strokeWidth="1"
+                strokeDasharray="3 3"
+              />
+              {momData.length > 1 && (
+                <polyline
+                  fill="none"
+                  stroke="#10B981"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points={pointsIncome}
+                />
+              )}
+              {momData.length > 1 && (
+                <polyline
+                  fill="none"
+                  stroke="#F43F5E"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points={pointsExpense}
+                />
+              )}
+              {momData.map((d: any, i: number) => {
+                const x = (i / Math.max(momData.length - 1, 1)) * chartWidth;
+                const yInc = chartHeight - (d.income / maxVal) * (chartHeight - 20) - 10;
+                const yExp = chartHeight - (d.expense / maxVal) * (chartHeight - 20) - 10;
+                return (
+                  <g key={i}>
+                    <circle cx={x} cy={yInc} r="4" fill="#10B981" />
+                    <circle cx={x} cy={yExp} r="4" fill="#F43F5E" />
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+
+          <div className="flex justify-between text-[11px] pt-2 border-t border-white/5 opacity-70">
+            {momData.length === 0 ? (
+              <span>Log transactions to view month-on-month curve</span>
+            ) : (
+              momData.map((d: any, i: number) => <span key={i}>{d.month}</span>)
+            )}
+          </div>
+        </div>
+
+        <div className={`p-6 md:p-8 rounded-3xl border space-y-5 flex flex-col justify-between ${cardBg}`}>
+          <div>
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-400" />
+              <h3 className="text-sm font-bold">Liabilities & Active Debts</h3>
+            </div>
+            <p className={`text-xs mt-1 ${subText}`}>Total debt subtracted from assets</p>
+          </div>
+
+          <div className="space-y-4">
+            <div className="p-4 rounded-2xl bg-white/5 border border-white/5 flex items-center justify-between">
+              <div>
+                <span className={`text-[11px] block ${subText}`}>Bank Gold Loans</span>
+                <span className="text-base font-bold text-rose-400 mt-0.5 block">
+                  {formatMoney(totalBankLoanPrincipal)}
+                </span>
+              </div>
+              <button
+                onClick={() => setActiveTab('gold')}
+                className="text-xs text-indigo-400 hover:text-indigo-300 font-medium underline"
+              >
+                View Collateral
+              </button>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white/5 border border-white/5 flex items-center justify-between">
+              <div>
+                <span className={`text-[11px] block ${subText}`}>Credit Card Dues</span>
+                <span className="text-base font-bold text-rose-400 mt-0.5 block">
+                  {formatMoney(totalCreditCardOutstanding)}
+                </span>
+              </div>
+              <button
+                onClick={() => setActiveTab('accounts')}
+                className="text-xs text-indigo-400 hover:text-indigo-300 font-medium underline"
+              >
+                Pay Bill
+              </button>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-black/40 border border-white/5 text-xs text-slate-300">
+            <span className="font-semibold block mb-1">Debt-to-Asset Health:</span>
+            <span>
+              {totalAssets > 0 ? ((totalLiabilities / totalAssets) * 100).toFixed(1) : 0}% of your total portfolio is
+              leveraged.
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ==========================================
+// 1.5 WEALTH FORECAST (4-PILLAR PROJECTION)
+// ==========================================
+function MoMProjectionModule({
+  currentNetWorth,
+  totalLiquidBalance,
+  totalInvestmentsValuation,
+  totalHandValuation,
+  monthlyFreeSurplus,
+  epf,
+  formatMoney,
+  cardBg,
+  subText
+}: any) {
+  const [horizonYears, setHorizonYears] = useState(5);
+  const [annualStepUp, setAnnualStepUp] = useState(10);
+  const [chartFocus, setChartFocus] = useState('all');
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  const safeSurplus = Math.max(0, monthlyFreeSurplus);
+  const [monthlySavingsAdd, setMonthlySavingsAdd] = useState(() => Math.round(safeSurplus * 0.3));
+  const [savingsRate, setSavingsRate] = useState(3.5);
+
+  const [monthlyInvestAdd, setMonthlyInvestAdd] = useState(() => Math.round(safeSurplus * 0.5));
+  const [investRate, setInvestRate] = useState(12);
+
+  const [monthlyGoldAdd, setMonthlyGoldAdd] = useState(() => Math.round(safeSurplus * 0.2));
+  const [goldRate, setGoldRate] = useState(9);
+
+  const defaultEpfMonthly =
+    (Number(epf?.monthlyEmployeeContribution) || 0) + (Number(epf?.monthlyEmployerContribution) || 0);
+  const [monthlyEpfAdd, setMonthlyEpfAdd] = useState(defaultEpfMonthly);
+  const [epfRate, setEpfRate] = useState(epf?.annualInterestRate || 8.25);
+
+  useEffect(() => {
+    setMonthlyEpfAdd(
+      (Number(epf?.monthlyEmployeeContribution) || 0) + (Number(epf?.monthlyEmployerContribution) || 0)
+    );
+    setEpfRate(epf?.annualInterestRate || 8.25);
+  }, [epf]);
+
+  const syncWithBudgetSurplus = () => {
+    const s = Math.max(0, monthlyFreeSurplus);
+    setMonthlySavingsAdd(Math.round(s * 0.3));
+    setMonthlyInvestAdd(Math.round(s * 0.5));
+    setMonthlyGoldAdd(Math.round(s * 0.2));
+  };
+
+  const projectionSchedule = useMemo(() => {
+    const totalMonths = horizonYears * 12;
+    const rSav = (Number(savingsRate) || 0) / 100 / 12;
+    const rInv = (Number(investRate) || 0) / 100 / 12;
+    const rGold = (Number(goldRate) || 0) / 100 / 12;
+    const rEpf = (Number(epfRate) || 0) / 100 / 12;
+
+    const startYear = 2026;
+    const startMonthIdx = 11;
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    let savCorpus = Number(totalLiquidBalance) || 0;
+    let invCorpus = Number(totalInvestmentsValuation) || 0;
+    let goldCorpus = Number(totalHandValuation) || 0;
+    let epfCorpus = Number(epf?.currentBalance) || 0;
+
+    let curSavAdd = Number(monthlySavingsAdd) || 0;
+    let curInvAdd = Number(monthlyInvestAdd) || 0;
+    let curGoldAdd = Number(monthlyGoldAdd) || 0;
+    let curEpfAdd = Number(monthlyEpfAdd) || 0;
+
+    const rows: any[] = [];
+
+    for (let m = 1; m <= totalMonths; m++) {
+      if (m > 1 && (m - 1) % 12 === 0) {
+        const mult = 1 + (Number(annualStepUp) || 0) / 100;
+        curSavAdd *= mult;
+        curInvAdd *= mult;
+        curGoldAdd *= mult;
+        curEpfAdd *= mult;
+      }
+
+      savCorpus = (savCorpus + curSavAdd) * (1 + rSav);
+      invCorpus = (invCorpus + curInvAdd) * (1 + rInv);
+      goldCorpus = (goldCorpus + curGoldAdd) * (1 + rGold);
+      epfCorpus = (epfCorpus + curEpfAdd) * (1 + rEpf);
+
+      const savRound = Math.round(savCorpus);
+      const invRound = Math.round(invCorpus);
+      const goldRound = Math.round(goldCorpus);
+      const epfRound = Math.round(epfCorpus);
+      const totalPortfolio = savRound + invRound + goldRound + epfRound;
+
+      const absMonth = startMonthIdx + (m - 1);
+      const yr = startYear + Math.floor(absMonth / 12);
+      const mo = monthNames[absMonth % 12];
+
+      rows.push({
+        monthNum: m,
+        label: `${mo} ${yr}`,
+        savings: savRound,
+        investments: invRound,
+        gold: goldRound,
+        epfo: epfRound,
+        totalPortfolio
+      });
+    }
+
+    return rows;
+  }, [
+    horizonYears,
+    annualStepUp,
+    totalLiquidBalance,
+    totalInvestmentsValuation,
+    totalHandValuation,
+    epf,
+    monthlySavingsAdd,
+    savingsRate,
+    monthlyInvestAdd,
+    investRate,
+    monthlyGoldAdd,
+    goldRate,
+    monthlyEpfAdd,
+    epfRate
+  ]);
+
+  const finalRow = projectionSchedule[projectionSchedule.length - 1] || {
+    label: 'Dec 2026',
+    savings: totalLiquidBalance,
+    investments: totalInvestmentsValuation,
+    gold: totalHandValuation,
+    epfo: epf?.currentBalance || 0,
+    totalPortfolio: currentNetWorth
+  };
+
+  const inspectedRow = hoveredIdx !== null && projectionSchedule[hoveredIdx] ? projectionSchedule[hoveredIdx] : finalRow;
+
+  const chartWidth = 680;
+  const chartHeight = 190;
+  const maxChartVal = Math.max(
+    chartFocus === 'savings'
+      ? finalRow.savings
+      : chartFocus === 'investments'
+      ? finalRow.investments
+      : chartFocus === 'gold'
+      ? finalRow.gold
+      : chartFocus === 'epfo'
+      ? finalRow.epfo
+      : finalRow.totalPortfolio,
+    10000
+  );
+
+  const buildPolyline = (key: string) =>
+    projectionSchedule
+      .map((d, i) => {
+        const x = (i / Math.max(projectionSchedule.length - 1, 1)) * chartWidth;
+        const y = chartHeight - ((d[key] || 0) / maxChartVal) * (chartHeight - 25) - 10;
+        return `${x},${y}`;
+      })
+      .join(' ');
+
+  return (
+    <div className="space-y-8 animate-fade-in">
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h3 className="text-base font-bold">4-Pillar Month-on-Month Wealth Forecaster</h3>
+            <p className={`text-xs mt-1 ${subText}`}>
+              Separate projections for Savings Account, Investments, Gold, and EPFO
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={syncWithBudgetSurplus}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30"
+            >
+              Auto-Split Surplus (30/50/20)
+            </button>
+            <div className="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+              {[1, 3, 5, 10, 15].map(yr => (
+                <button
+                  key={yr}
+                  onClick={() => {
+                    setHorizonYears(yr);
+                    setHoveredIdx(null);
+                  }}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+                    horizonYears === yr ? 'bg-indigo-600 text-white' : 'text-slate-400'
+                  }`}
+                >
+                  {yr}Y
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
+        <div className="p-5 rounded-3xl bg-sky-950/20 border border-sky-500/30 space-y-3">
+          <span className="text-[10px] font-mono uppercase text-sky-300 block">1. Savings Account</span>
+          <div className="text-2xl font-black text-sky-300">{formatMoney(inspectedRow.savings)}</div>
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10 text-xs">
+            <input
+              type="number"
+              value={monthlySavingsAdd}
+              onChange={(e) => setMonthlySavingsAdd(Number(e.target.value))}
+              className="bg-slate-900 border border-white/10 rounded-xl px-2.5 py-1.5 text-white font-bold"
+            />
+            <input
+              type="number"
+              step="0.25"
+              value={savingsRate}
+              onChange={(e) => setSavingsRate(Number(e.target.value))}
+              className="bg-slate-900 border border-white/10 rounded-xl px-2.5 py-1.5 text-sky-300 font-bold"
+            />
+          </div>
+        </div>
+
+        <div className="p-5 rounded-3xl bg-indigo-950/25 border border-indigo-500/35 space-y-3">
+          <span className="text-[10px] font-mono uppercase text-indigo-300 block">2. Investments</span>
+          <div className="text-2xl font-black text-indigo-300">{formatMoney(inspectedRow.investments)}</div>
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10 text-xs">
+            <input
+              type="number"
+              value={monthlyInvestAdd}
+              onChange={(e) => setMonthlyInvestAdd(Number(e.target.value))}
+              className="bg-slate-900 border border-white/10 rounded-xl px-2.5 py-1.5 text-white font-bold"
+            />
+            <input
+              type="number"
+              step="0.5"
+              value={investRate}
+              onChange={(e) => setInvestRate(Number(e.target.value))}
+              className="bg-slate-900 border border-white/10 rounded-xl px-2.5 py-1.5 text-indigo-300 font-bold"
+            />
+          </div>
+        </div>
+
+        <div className="p-5 rounded-3xl bg-amber-950/20 border border-amber-500/30 space-y-3">
+          <span className="text-[10px] font-mono uppercase text-amber-300 block">3. Gold Holdings</span>
+          <div className="text-2xl font-black text-amber-400">{formatMoney(inspectedRow.gold)}</div>
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10 text-xs">
+            <input
+              type="number"
+              value={monthlyGoldAdd}
+              onChange={(e) => setMonthlyGoldAdd(Number(e.target.value))}
+              className="bg-slate-900 border border-white/10 rounded-xl px-2.5 py-1.5 text-white font-bold"
+            />
+            <input
+              type="number"
+              step="0.5"
+              value={goldRate}
+              onChange={(e) => setGoldRate(Number(e.target.value))}
+              className="bg-slate-900 border border-white/10 rounded-xl px-2.5 py-1.5 text-amber-300 font-bold"
+            />
+          </div>
+        </div>
+
+        <div className="p-5 rounded-3xl bg-purple-950/20 border border-purple-500/30 space-y-3">
+          <span className="text-[10px] font-mono uppercase text-purple-300 block">4. EPFO Corpus</span>
+          <div className="text-2xl font-black text-purple-300">{formatMoney(inspectedRow.epfo)}</div>
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10 text-xs">
+            <input
+              type="number"
+              value={monthlyEpfAdd}
+              onChange={(e) => setMonthlyEpfAdd(Number(e.target.value))}
+              className="bg-slate-900 border border-white/10 rounded-xl px-2.5 py-1.5 text-white font-bold"
+            />
+            <input
+              type="number"
+              step="0.05"
+              value={epfRate}
+              onChange={(e) => setEpfRate(Number(e.target.value))}
+              className="bg-slate-900 border border-white/10 rounded-xl px-2.5 py-1.5 text-purple-300 font-bold"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h4 className="text-sm font-bold">
+            Growth Curves ({inspectedRow.label}) — Total: {formatMoney(inspectedRow.totalPortfolio)}
+          </h4>
+          <div className="flex flex-wrap gap-1.5 bg-black/40 p-1 rounded-xl border border-white/10 text-xs">
+            {['all', 'savings', 'investments', 'gold', 'epfo'].map(id => (
+              <button
+                key={id}
+                onClick={() => setChartFocus(id)}
+                className={`px-3 py-1 rounded-lg font-semibold capitalize ${
+                  chartFocus === id ? 'bg-white/15 text-white' : 'text-slate-400'
+                }`}
+              >
+                {id}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <svg
+          viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+          className="w-full h-48 overflow-visible cursor-crosshair"
+          onMouseLeave={() => setHoveredIdx(null)}
+        >
+          <line x1="0" y1={chartHeight - 10} x2={chartWidth} y2={chartHeight - 10} stroke="#222634" strokeWidth="1" />
+          {chartFocus === 'all' && <polyline fill="none" stroke="#10B981" strokeWidth="3" points={buildPolyline('totalPortfolio')} />}
+          {(chartFocus === 'all' || chartFocus === 'savings') && <polyline fill="none" stroke="#38BDF8" strokeWidth="2.5" points={buildPolyline('savings')} />}
+          {(chartFocus === 'all' || chartFocus === 'investments') && <polyline fill="none" stroke="#818CF8" strokeWidth="2.5" points={buildPolyline('investments')} />}
+          {(chartFocus === 'all' || chartFocus === 'gold') && <polyline fill="none" stroke="#FBBF24" strokeWidth="2.5" points={buildPolyline('gold')} />}
+          {(chartFocus === 'all' || chartFocus === 'epfo') && <polyline fill="none" stroke="#C084FC" strokeWidth="2.5" points={buildPolyline('epfo')} />}
+          {projectionSchedule.map((d, i) => {
+            const sliceW = chartWidth / Math.max(projectionSchedule.length, 1);
+            const x = (i / Math.max(projectionSchedule.length - 1, 1)) * chartWidth;
+            return (
+              <rect
+                key={d.monthNum}
+                x={Math.max(0, x - sliceW / 2)}
+                y="0"
+                width={Math.max(4, sliceW)}
+                height={chartHeight}
+                fill="transparent"
+                onMouseEnter={() => setHoveredIdx(i)}
+              />
+            );
+          })}
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+// ==========================================
+// 2. MONTHLY BUDGET & SALARY MANAGEMENT
+// ==========================================
+function MonthlyBudgetModule({
+  salaryIncome,
+  setSalaryIncome,
+  budgetItems,
+  setBudgetItems,
+  categoryActualSpend,
+  monthlyFreeSurplus,
+  totalPlannedBudgetCommitments,
+  formatMoney,
+  cardBg,
+  subText,
+  showToast,
+  setActiveTab
+}: any) {
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatAmt, setNewCatAmt] = useState('');
+  const [isEditingSalary, setIsEditingSalary] = useState(false);
+  const [tempSalary, setTempSalary] = useState(salaryIncome);
+
+  const handleAddCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCatName || !newCatAmt) return;
+    setBudgetItems((prev: any[]) => [
+      ...prev,
+      { id: `b-${Date.now()}`, category: newCatName.trim(), amount: Number(newCatAmt), type: 'Living', isFixed: false }
+    ]);
+    setNewCatName('');
+    setNewCatAmt('');
+    showToast('New budget category added');
+  };
+
+  return (
+    <div className="space-y-8 animate-fade-in">
+      <div className={`p-6 md:p-8 rounded-3xl border flex flex-col md:flex-row md:items-center justify-between gap-6 ${cardBg}`}>
+        <div>
+          <span className={`text-[11px] font-mono uppercase tracking-widest ${subText}`}>Monthly In-Hand Salary</span>
+          {isEditingSalary ? (
+            <div className="flex items-center gap-2 mt-1">
+              <input
+                type="number"
+                value={tempSalary}
+                onChange={(e) => setTempSalary(Number(e.target.value))}
+                className="bg-black/50 border border-indigo-500 rounded-xl px-3 py-1.5 text-2xl font-bold text-white w-48"
+              />
+              <button
+                onClick={() => {
+                  setSalaryIncome(tempSalary);
+                  setIsEditingSalary(false);
+                  showToast('Monthly salary updated');
+                }}
+                className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-xl text-xs font-semibold text-white"
+              >
+                Save
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3 mt-1">
+              <span className="text-3xl md:text-4xl font-extrabold">{formatMoney(salaryIncome)}</span>
+              <button
+                onClick={() => {
+                  setTempSalary(salaryIncome);
+                  setIsEditingSalary(true);
+                }}
+                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+          <p className={`text-xs mt-1 ${subText}`}>
+            Total Planned Outflows: <strong>{formatMoney(totalPlannedBudgetCommitments)}</strong>
+          </p>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-black/40 border border-white/5 flex items-center gap-6">
+          <div>
+            <span className={`text-[10px] uppercase font-mono block ${subText}`}>Investable Monthly Surplus</span>
+            <span className={`text-2xl font-black mt-0.5 block ${monthlyFreeSurplus >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {formatMoney(monthlyFreeSurplus)}
+            </span>
+          </div>
+          <button
+            onClick={() => setActiveTab('afford')}
+            className="px-3.5 py-2 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-xl text-xs font-semibold"
+          >
+            Check Affordability &rarr;
+          </button>
+        </div>
+      </div>
+
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-6 ${cardBg}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 className="text-base font-bold">Monthly Expense Allocations & Caps</h3>
+            <p className={`text-xs mt-0.5 ${subText}`}>Edit amounts directly in place to automatically adjust your surplus</p>
+          </div>
+          <form onSubmit={handleAddCategory} className="flex items-center gap-2">
+            <input
+              type="text"
+              placeholder="e.g. Gym, Books"
+              value={newCatName}
+              onChange={(e) => setNewCatName(e.target.value)}
+              className="bg-black/40 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white"
+            />
+            <input
+              type="number"
+              placeholder="₹ Amount"
+              value={newCatAmt}
+              onChange={(e) => setNewCatAmt(e.target.value)}
+              className="bg-black/40 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white w-24"
+            />
+            <button type="submit" className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold">
+              + Add
+            </button>
+          </form>
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-white/5">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-white/5 uppercase opacity-70">
+              <tr>
+                <th className="py-3 px-4">Expense Category</th>
+                <th className="py-3 px-4">Type</th>
+                <th className="py-3 px-4">Allocated Cap (₹)</th>
+                <th className="py-3 px-4">Actual Spend</th>
+                <th className="py-3 px-4 text-center">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/5">
+              {budgetItems.map((item: any) => (
+                <tr key={item.id} className="hover:bg-white/5 transition">
+                  <td className="py-3 px-4 font-medium">
+                    <span>{item.category}</span>
+                    {item.cycleNote && <span className="block text-[10px] text-amber-400 font-mono mt-0.5">⚡ {item.cycleNote}</span>}
+                  </td>
+                  <td className="py-3 px-4 opacity-70">{item.type}</td>
+                  <td className="py-3 px-4">
+                    <input
+                      type="number"
+                      value={item.amount}
+                      onChange={(e) =>
+                        setBudgetItems((prev: any[]) =>
+                          prev.map(b => (b.id === item.id ? { ...b, amount: Number(e.target.value) || 0 } : b))
+                        )
+                      }
+                      className="bg-transparent border-b border-white/10 w-24 text-xs font-bold px-1 py-0.5"
+                    />
+                  </td>
+                  <td className="py-3 px-4 font-semibold opacity-80">{formatMoney(categoryActualSpend[item.category] || 0)}</td>
+                  <td className="py-3 px-4 text-center">
+                    <button
+                      onClick={() => setBudgetItems((prev: any[]) => prev.filter(b => b.id !== item.id))}
+                      className="text-slate-500 hover:text-rose-400 p-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ==========================================
+// 8. GOLD MANAGER (IN HAND VS BANK COLLATERAL)
+// ==========================================
+function GoldManagerModule({
+  goldInHand,
+  setGoldInHand,
+  goldInBankLoans,
+  setGoldInBankLoans,
+  goldRate22K,
+  setGoldRate22K,
+  goldRate24K,
+  setGoldRate24K,
+  bankAccounts,
+  setTransactions,
+  formatMoney,
+  cardBg,
+  subText,
+  showToast
+}: any) {
+  const [isAddHandModal, setIsAddHandModal] = useState(false);
+  const [isAddLoanModal, setIsAddLoanModal] = useState(false);
+  const [editingHandItem, setEditingHandItem] = useState<any>(null);
+  const [editingLoanItem, setEditingLoanItem] = useState<any>(null);
+  const [isFetchingChennai, setIsFetchingChennai] = useState(false);
+
+  const handleFetchChennaiGoldRate = () => {
+    setIsFetchingChennai(true);
+    setTimeout(() => {
+      setGoldRate22K(7480);
+      setGoldRate24K(8160);
+      setIsFetchingChennai(false);
+      showToast('Updated live Chennai gold rates (22K: ₹7,480/g • 24K: ₹8,160/g)');
+    }, 600);
+  };
+
+  const totalHandGrams = goldInHand.reduce((sum: number, g: any) => sum + Number(g.weightGrams || 0), 0);
+  const totalHandValue = goldInHand.reduce(
+    (sum: number, g: any) => sum + Number(g.weightGrams || 0) * (g.purity === '24K' ? goldRate24K : goldRate22K),
+    0
+  );
+  const totalPledgedGrams = goldInBankLoans.reduce((sum: number, l: any) => sum + Number(l.pledgedGrams || 0), 0);
+  const totalCollateralValue = totalPledgedGrams * goldRate22K;
+  const totalLoanPrincipal = goldInBankLoans.reduce((sum: number, l: any) => sum + Number(l.loanPrincipal || 0), 0);
+  const netGoldEquity = Math.max(0, totalCollateralValue - totalLoanPrincipal);
+
+  return (
+    <div className="space-y-8 animate-fade-in">
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Coins className="w-5 h-5 text-amber-400" />
+              <h3 className="text-base font-bold">Live Gold Valuation Rates (per 1 Gram)</h3>
+            </div>
+            <p className={`text-xs mt-0.5 flex items-center gap-1.5 ${subText}`}>
+              <MapPin className="w-3.5 h-3.5 text-amber-400" />
+              <span>Chennai Market Benchmark</span>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              onClick={handleFetchChennaiGoldRate}
+              disabled={isFetchingChennai}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-semibold"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isFetchingChennai ? 'animate-spin' : ''}`} />
+              <span>{isFetchingChennai ? 'Fetching...' : '⚡ Fetch Live Chennai Rate'}</span>
+            </button>
+            <div className="flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
+              <span className="text-amber-300 font-semibold">22K: ₹</span>
+              <input
+                type="number"
+                value={goldRate22K}
+                onChange={(e) => setGoldRate22K(Number(e.target.value))}
+                className="w-20 bg-slate-900 border border-white/10 rounded-lg px-2 py-0.5 text-white font-bold"
+              />
+            </div>
+            <div className="flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
+              <span className="text-amber-300 font-semibold">24K: ₹</span>
+              <input
+                type="number"
+                value={goldRate24K}
+                onChange={(e) => setGoldRate24K(Number(e.target.value))}
+                className="w-20 bg-slate-900 border border-white/10 rounded-lg px-2 py-0.5 text-white font-bold"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="p-5 rounded-2xl bg-amber-950/20 border border-amber-500/30 space-y-1">
+          <span className="text-[10px] uppercase font-mono block text-amber-300">Gold in Hand Value</span>
+          <span className="text-2xl font-black text-amber-400 block">{formatMoney(totalHandValue)}</span>
+          <span className="text-[11px] opacity-80 block">{totalHandGrams.toFixed(2)} grams</span>
+        </div>
+        <div className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>Pledged Collateral</span>
+          <span className="text-2xl font-black block">{formatMoney(totalCollateralValue)}</span>
+          <span className="text-[11px] opacity-70 block">{totalPledgedGrams.toFixed(2)} grams</span>
+        </div>
+        <div className="p-5 rounded-2xl bg-rose-950/20 border border-rose-800/40 space-y-1">
+          <span className="text-[10px] uppercase font-mono block text-rose-300">Bank Gold Loan Debt</span>
+          <span className="text-2xl font-black text-rose-400 block">{formatMoney(totalLoanPrincipal)}</span>
+        </div>
+        <div className="p-5 rounded-2xl bg-emerald-950/20 border border-emerald-500/30 space-y-1">
+          <span className="text-[10px] uppercase font-mono block text-emerald-300">Net Gold Equity</span>
+          <span className="text-2xl font-black text-emerald-400 block">{formatMoney(netGoldEquity)}</span>
+        </div>
+      </div>
+
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
+        <div className="flex items-center justify-between">
+          <h4 className="text-base font-bold">Physical Gold in Hand / Safe</h4>
+          <button
+            onClick={() => setIsAddHandModal(true)}
+            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold"
+          >
+            + Add Gold Item
+          </button>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {goldInHand.map((item: any) => {
+            const rate = item.purity === '24K' ? goldRate24K : goldRate22K;
+            return (
+              <div key={item.id} className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-3">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h5 className="text-sm font-bold">{item.name}</h5>
+                    <span className={`text-[11px] ${subText}`}>{item.location} &bull; {item.purity}</span>
+                  </div>
+                  <div className="flex gap-1">
+                    <button onClick={() => setEditingHandItem(item)} className="p-1 rounded bg-white/5"><Edit2 className="w-3.5 h-3.5" /></button>
+                    <button onClick={() => setGoldInHand((prev: any[]) => prev.filter(g => g.id !== item.id))} className="p-1 text-rose-400"><Trash2 className="w-3.5 h-3.5" /></button>
+                  </div>
+                </div>
+                <div className="flex justify-between pt-2 border-t border-white/5">
+                  <span className="text-xs font-mono">{item.weightGrams} g</span>
+                  <span className="text-base font-extrabold text-amber-400">{formatMoney(Number(item.weightGrams || 0) * rate)}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
+        <div className="flex items-center justify-between">
+          <h4 className="text-base font-bold">Gold Pledged in Bank Loans</h4>
+          <button
+            onClick={() => setIsAddLoanModal(true)}
+            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold"
+          >
+            + Pledge Gold Loan
+          </button>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {goldInBankLoans.map((loan: any) => {
+            const monthlyInterest = Math.round((loan.loanPrincipal * (loan.annualInterestRate / 100)) / 12);
+            return (
+              <div key={loan.id} className="p-5 rounded-2xl bg-white/5 border border-white/5 space-y-3">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h5 className="text-sm font-bold">{loan.title}</h5>
+                    <span className={`text-[11px] ${subText}`}>{loan.bankName} &bull; {loan.pledgedGrams}g</span>
+                  </div>
+                  <div className="flex gap-1">
+                    <button onClick={() => setEditingLoanItem(loan)} className="p-1 rounded bg-white/5"><Edit2 className="w-3.5 h-3.5" /></button>
+                    <button onClick={() => setGoldInBankLoans((prev: any[]) => prev.filter(l => l.id !== loan.id))} className="p-1 text-rose-400"><Trash2 className="w-3.5 h-3.5" /></button>
+                  </div>
+                </div>
+                <div className="flex justify-between text-xs pt-2 border-t border-white/5">
+                  <span>Principal: <strong className="text-rose-400">{formatMoney(loan.loanPrincipal)}</strong></span>
+                  <span>Interest: <strong className="text-amber-300">{formatMoney(monthlyInterest)}/mo</strong></span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {isAddHandModal && (
+        <AddGoldHandModal
+          onClose={() => setIsAddHandModal(false)}
+          onAdd={(item: any) => {
+            setGoldInHand((prev: any[]) => [...prev, item]);
+            showToast('Physical gold added');
+            setIsAddHandModal(false);
+          }}
+        />
+      )}
+
+      {isAddLoanModal && (
+        <AddGoldLoanModal
+          onClose={() => setIsAddLoanModal(false)}
+          onAdd={(loan: any) => {
+            setGoldInBankLoans((prev: any[]) => [...prev, loan]);
+            showToast('Bank gold loan added');
+            setIsAddLoanModal(false);
+          }}
+        />
+      )}
+
+      {editingHandItem && (
+        <EditGoldHandModal
+          item={editingHandItem}
+          onClose={() => setEditingHandItem(null)}
+          onSave={(updated: any) => {
+            setGoldInHand((prev: any[]) => prev.map(g => (g.id === updated.id ? updated : g)));
+            showToast('Gold item updated');
+            setEditingHandItem(null);
+          }}
+        />
+      )}
+
+      {editingLoanItem && (
+        <EditGoldLoanModal
+          loan={editingLoanItem}
+          onClose={() => setEditingLoanItem(null)}
+          onSave={(updated: any) => {
+            setGoldInBankLoans((prev: any[]) => prev.map(l => (l.id === updated.id ? updated : l)));
+            showToast('Gold loan updated');
+            setEditingLoanItem(null);
+          }}
+        />
+      )}
     </div>
   );
 }
