@@ -439,6 +439,7 @@ export default function App() {
   const navItems = [
     { id: 'networth', label: 'Net Worth & Analytics', icon: Activity },
     { id: 'projections', label: 'Wealth Forecast', icon: TrendingUp },
+    { id: 'nextmonth', label: 'Next Month Salary', icon: Wallet },
     { id: 'budget', label: 'Monthly Budget & Salary', icon: Wallet },
     { id: 'expenses', label: 'Expenses & Pie Chart', icon: PieChartIcon },
     { id: 'goals', label: 'Milestone Life Goals', icon: Target },
@@ -603,6 +604,7 @@ export default function App() {
               <h2 className="text-base md:text-lg font-bold tracking-tight">
                 {activeTab === 'networth' && 'Current Net Worth & Month-on-Month Trends'}
                 {activeTab === 'projections' && 'Wealth Forecast (4-Pillar Month-on-Month Trajectory)'}
+                {activeTab === 'nextmonth' && 'Next Month Salary Balance Projector'}
                 {activeTab === 'budget' && 'Monthly Salary & Expense Budgeting'}
                 {activeTab === 'expenses' && 'Daily Expenses & Interactive Pie Chart'}
                 {activeTab === 'goals' && 'Milestone Life Goals & Monthly Savings Planner'}
@@ -693,6 +695,22 @@ export default function App() {
               formatMoney={formatMoney}
               cardBg={cardBg}
               subText={subText}
+            />
+          )}
+
+          {activeTab === 'nextmonth' && (
+            <NextMonthSalaryBalanceModule
+              salaryIncome={salaryIncome}
+              setSalaryIncome={setSalaryIncome}
+              transactions={transactions}
+              budgetItems={budgetItems}
+              creditCards={creditCards}
+              emis={emis}
+              totalLiquidBalance={totalLiquidBalance}
+              formatMoney={formatMoney}
+              cardBg={cardBg}
+              subText={subText}
+              setActiveTab={setActiveTab}
             />
           )}
 
@@ -7846,6 +7864,519 @@ function DirectBalanceUpdateModal({ account, accountsList, onClose, onSaveBalanc
               Save & Synchronize Balance
             </button>
           </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ==========================================
+// 14. NEXT MONTH SALARY BALANCE PROJECTOR
+// ==========================================
+function NextMonthSalaryBalanceModule({
+  salaryIncome,
+  setSalaryIncome,
+  transactions = [],
+  budgetItems = [],
+  creditCards = [],
+  emis = [],
+  formatMoney,
+  cardBg,
+  subText,
+  setActiveTab
+}) {
+  const defaultCurrentMonth = useMemo(() => {
+    const cur = new Date().toISOString().slice(0, 7);
+    const hasCur = transactions.some(t => (t.date || '').startsWith(cur));
+    if (hasCur) return cur;
+    const months = transactions
+      .map(t => (t.date || '').slice(0, 7))
+      .filter(m => m.length === 7)
+      .sort();
+    return months.length > 0 ? months[months.length - 1] : cur;
+  }, [transactions]);
+
+  const [baseMonth, setBaseMonth] = useState(defaultCurrentMonth);
+  const [includeCurrentMonthCarryover, setIncludeCurrentMonthCarryover] = useState(true);
+  const [excludeImpulseNextMonth, setExcludeImpulseNextMonth] = useState(false);
+  const [includeCreditCardDues, setIncludeCreditCardDues] = useState(true);
+  const [includeActiveEmis, setIncludeActiveEmis] = useState(true);
+  const [extraNextMonthAdjustment, setExtraNextMonthAdjustment] = useState(0);
+
+  const nextMonthInfo = useMemo(() => {
+    const [yStr, mStr] = (baseMonth || '2026-12').split('-');
+    let y = parseInt(yStr, 10) || 2026;
+    let m = (parseInt(mStr, 10) || 12) + 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+    const iso = `${y}-${String(m).padStart(2, '0')}`;
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return {
+      iso,
+      label: `${monthNames[m - 1]} ${y}`,
+      isOddMonth: m % 2 === 1
+    };
+  }, [baseMonth]);
+
+  const analysis = useMemo(() => {
+    const monthTxs = transactions.filter(t => (t.date || '').startsWith(baseMonth));
+    const monthExpenses = monthTxs.filter(t => t.type === 'expense');
+    const extraLoggedIncome = monthTxs
+      .filter(t => t.type === 'income')
+      .reduce((s, t) => s + Number(t.amount || 0), 0);
+
+    const effectiveCurrentIncome = Number(salaryIncome || 0) + extraLoggedIncome;
+    const currentTotalSpent = monthExpenses.reduce((s, t) => s + Number(t.amount || 0), 0);
+    const currentImpulseSpent = monthExpenses
+      .filter(t => t.flag === 'Unwanted / Impulse')
+      .reduce((s, t) => s + Number(t.amount || 0), 0);
+    const currentEssentialSpent = Math.max(0, currentTotalSpent - currentImpulseSpent);
+    const currentMonthLeftover = effectiveCurrentIncome - currentTotalSpent;
+
+    const catMap = {};
+    monthExpenses.forEach(t => {
+      const cat = t.category || 'Miscellaneous';
+      if (!catMap[cat]) catMap[cat] = { actual: 0, impulse: 0, count: 0 };
+      const amt = Number(t.amount || 0);
+      catMap[cat].actual += amt;
+      if (t.flag === 'Unwanted / Impulse') catMap[cat].impulse += amt;
+      catMap[cat].count += 1;
+    });
+
+    const projectedHabitSpend = excludeImpulseNextMonth ? currentEssentialSpent : currentTotalSpent;
+    const cardDuesNextMonth = includeCreditCardDues
+      ? creditCards.reduce((s, c) => s + Number(c.outstanding || 0), 0)
+      : 0;
+    const activeEmisNextMonth = includeActiveEmis
+      ? emis
+          .filter(e => Number(e.paidMonths || 0) < Number(e.totalTenureMonths || 1))
+          .reduce((s, e) => s + Number(e.emiAmount || 0), 0)
+      : 0;
+
+    const elecItem = budgetItems.find(b => (b.category || '').toLowerCase().includes('electri'));
+    const elecSpentThisMonth = catMap[elecItem?.category || 'Electricity Bill']?.actual || 0;
+    const biMonthlyElecDue =
+      elecItem && nextMonthInfo.isOddMonth && elecSpentThisMonth === 0 ? Number(elecItem.amount || 0) : 0;
+
+    const carryoverAmount = includeCurrentMonthCarryover ? currentMonthLeftover : 0;
+    const nextMonthTotalAvailable = Number(salaryIncome || 0) + carryoverAmount;
+    const nextMonthTotalOutflow =
+      projectedHabitSpend +
+      cardDuesNextMonth +
+      activeEmisNextMonth +
+      biMonthlyElecDue +
+      (Number(extraNextMonthAdjustment) || 0);
+
+    const projectedNextMonthBalance = nextMonthTotalAvailable - nextMonthTotalOutflow;
+    const salaryOnlyBalance = Number(salaryIncome || 0) - nextMonthTotalOutflow;
+
+    const categoryRows = Object.entries(catMap)
+      .map(([category, info]) => ({
+        category,
+        currentActual: info.actual,
+        impulse: info.impulse,
+        projectedNext: excludeImpulseNextMonth ? Math.max(0, info.actual - info.impulse) : info.actual,
+        count: info.count
+      }))
+      .sort((a, b) => b.currentActual - a.currentActual);
+
+    return {
+      effectiveCurrentIncome,
+      currentTotalSpent,
+      currentImpulseSpent,
+      currentMonthLeftover,
+      carryoverAmount,
+      projectedHabitSpend,
+      cardDuesNextMonth,
+      activeEmisNextMonth,
+      biMonthlyElecDue,
+      nextMonthTotalAvailable,
+      nextMonthTotalOutflow,
+      projectedNextMonthBalance,
+      salaryOnlyBalance,
+      categoryRows
+    };
+  }, [
+    transactions,
+    baseMonth,
+    salaryIncome,
+    excludeImpulseNextMonth,
+    includeCreditCardDues,
+    includeActiveEmis,
+    includeCurrentMonthCarryover,
+    extraNextMonthAdjustment,
+    creditCards,
+    emis,
+    budgetItems,
+    nextMonthInfo.isOddMonth
+  ]);
+
+  const maxBarVal = Math.max(
+    analysis.effectiveCurrentIncome,
+    analysis.currentTotalSpent,
+    analysis.nextMonthTotalAvailable,
+    analysis.nextMonthTotalOutflow,
+    10000
+  );
+
+  return (
+    <div className="space-y-8 animate-fade-in">
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 uppercase font-mono">
+                {baseMonth} &rarr; {nextMonthInfo.label}
+              </span>
+              <h3 className="text-base font-bold">Next Month Salary Balance Forecast</h3>
+            </div>
+            <p className={`text-xs mt-1 ${subText}`}>
+              Projects your <strong className="text-white">{nextMonthInfo.label}</strong> closing salary balance based on
+              your actual spending in <strong className="text-white">{baseMonth}</strong>
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
+              <span className={subText}>Base Expense Month:</span>
+              <input
+                type="month"
+                value={baseMonth}
+                onChange={e => setBaseMonth(e.target.value)}
+                className="bg-slate-900 border border-white/10 rounded-lg px-2 py-0.5 text-white font-bold"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 bg-black/40 px-3 py-1.5 rounded-xl border border-white/10 text-xs">
+              <span className={subText}>Next Month Salary: ₹</span>
+              <input
+                type="number"
+                value={salaryIncome}
+                onChange={e => setSalaryIncome(Number(e.target.value) || 0)}
+                className="w-24 bg-slate-900 border border-white/10 rounded-lg px-2 py-0.5 text-emerald-400 font-bold"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-white/5 text-xs">
+          <label className="flex items-center justify-between p-3 rounded-2xl bg-black/35 border border-white/10 cursor-pointer">
+            <div>
+              <span className="font-semibold block text-slate-200">Rollover Leftover Cash</span>
+              <span className="text-[10px] text-slate-400">
+                Add {baseMonth} unspent ({formatMoney(analysis.currentMonthLeftover)})
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={includeCurrentMonthCarryover}
+              onChange={e => setIncludeCurrentMonthCarryover(e.target.checked)}
+              className="accent-indigo-500 w-4 h-4"
+            />
+          </label>
+
+          <label className="flex items-center justify-between p-3 rounded-2xl bg-black/35 border border-white/10 cursor-pointer">
+            <div>
+              <span className="font-semibold block text-emerald-300">Cut Impulse Expenses</span>
+              <span className="text-[10px] text-slate-400">
+                Saves {formatMoney(analysis.currentImpulseSpent)} next mo
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={excludeImpulseNextMonth}
+              onChange={e => setExcludeImpulseNextMonth(e.target.checked)}
+              className="accent-emerald-500 w-4 h-4"
+            />
+          </label>
+
+          <label className="flex items-center justify-between p-3 rounded-2xl bg-black/35 border border-white/10 cursor-pointer">
+            <div>
+              <span className="font-semibold block text-rose-300">Include Credit Card Dues</span>
+              <span className="text-[10px] text-slate-400">
+                Current dues: {formatMoney(analysis.cardDuesNextMonth)}
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={includeCreditCardDues}
+              onChange={e => setIncludeCreditCardDues(e.target.checked)}
+              className="accent-rose-500 w-4 h-4"
+            />
+          </label>
+
+          <label className="flex items-center justify-between p-3 rounded-2xl bg-black/35 border border-white/10 cursor-pointer">
+            <div>
+              <span className="font-semibold block text-amber-300">Include Active EMIs</span>
+              <span className="text-[10px] text-slate-400">
+                Monthly EMIs: {formatMoney(analysis.activeEmisNextMonth)}
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={includeActiveEmis}
+              onChange={e => setIncludeActiveEmis(e.target.checked)}
+              className="accent-amber-500 w-4 h-4"
+            />
+          </label>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-1">
+          <span className={`text-[10px] uppercase font-mono block ${subText}`}>{baseMonth} Unspent Salary</span>
+          <span
+            className={`text-2xl font-black block ${
+              analysis.currentMonthLeftover >= 0 ? 'text-emerald-400' : 'text-rose-400'
+            }`}
+          >
+            {formatMoney(analysis.currentMonthLeftover)}
+          </span>
+          <span className="text-[11px] opacity-75 block">
+            Spent {formatMoney(analysis.currentTotalSpent)} of {formatMoney(analysis.effectiveCurrentIncome)}
+          </span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-indigo-950/25 border border-indigo-500/30 space-y-1">
+          <span className="text-[10px] uppercase font-mono block text-indigo-300">
+            {nextMonthInfo.label} Available Pool
+          </span>
+          <span className="text-2xl font-black text-indigo-300 block">
+            {formatMoney(analysis.nextMonthTotalAvailable)}
+          </span>
+          <span className="text-[11px] opacity-80 block">
+            Salary {formatMoney(salaryIncome)} {includeCurrentMonthCarryover ? '+ Carryover' : '(No Rollover)'}
+          </span>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-rose-950/20 border border-rose-500/30 space-y-1">
+          <span className="text-[10px] uppercase font-mono block text-rose-300">
+            Projected {nextMonthInfo.label} Outflow
+          </span>
+          <span className="text-2xl font-black text-rose-400 block">
+            {formatMoney(analysis.nextMonthTotalOutflow)}
+          </span>
+          <span className="text-[11px] opacity-80 block">
+            Habit Spend {formatMoney(analysis.projectedHabitSpend)} + Bills/EMIs
+          </span>
+        </div>
+
+        <div
+          className={`p-5 rounded-2xl border space-y-1 ${
+            analysis.projectedNextMonthBalance >= 0
+              ? 'bg-emerald-950/25 border-emerald-500/40'
+              : 'bg-rose-950/30 border-rose-500/40'
+          }`}
+        >
+          <span className="text-[10px] uppercase font-mono block text-emerald-300">
+            Projected {nextMonthInfo.label} Balance
+          </span>
+          <span
+            className={`text-2xl font-black block ${
+              analysis.projectedNextMonthBalance >= 0 ? 'text-emerald-400' : 'text-rose-400'
+            }`}
+          >
+            {formatMoney(analysis.projectedNextMonthBalance)}
+          </span>
+          <span className="text-[11px] opacity-85 block">
+            From {nextMonthInfo.label} salary alone: <strong>{formatMoney(analysis.salaryOnlyBalance)}</strong>
+          </span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className={`p-6 md:p-8 rounded-3xl border space-y-5 ${cardBg}`}>
+          <div>
+            <h4 className="text-sm font-bold">
+              Visual Comparison: {baseMonth} Actual vs {nextMonthInfo.label} Forecast
+            </h4>
+            <p className={`text-xs ${subText}`}>
+              How your current spending pattern impacts next month's closing salary balance
+            </p>
+          </div>
+
+          <div className="space-y-4">
+            {[
+              {
+                label: `${baseMonth} Income (Salary + Credits)`,
+                val: analysis.effectiveCurrentIncome,
+                color: 'bg-emerald-500'
+              },
+              {
+                label: `${baseMonth} Actual Expenses Logged`,
+                val: analysis.currentTotalSpent,
+                color: 'bg-rose-500'
+              },
+              {
+                label: `${nextMonthInfo.label} Available Cash Pool`,
+                val: Math.max(0, analysis.nextMonthTotalAvailable),
+                color: 'bg-indigo-500'
+              },
+              {
+                label: `${nextMonthInfo.label} Projected Total Outflow`,
+                val: analysis.nextMonthTotalOutflow,
+                color: 'bg-amber-500'
+              },
+              {
+                label: `${nextMonthInfo.label} Closing Salary Balance`,
+                val: Math.max(0, analysis.projectedNextMonthBalance),
+                color: analysis.projectedNextMonthBalance >= 0 ? 'bg-emerald-400' : 'bg-rose-600'
+              }
+            ].map((bar, i) => {
+              const pct = Math.min(100, Math.round((bar.val / maxBarVal) * 100));
+              return (
+                <div key={i} className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="font-medium text-slate-200">{bar.label}</span>
+                    <span className="font-mono font-bold text-white">{formatMoney(bar.val)}</span>
+                  </div>
+                  <div className="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${bar.color}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-black/40 border border-white/5 flex items-center justify-between text-xs">
+            <span className={subText}>One-Time Extra Expense / Buffer for {nextMonthInfo.label} (₹):</span>
+            <input
+              type="number"
+              value={extraNextMonthAdjustment}
+              onChange={e => setExtraNextMonthAdjustment(Number(e.target.value) || 0)}
+              className="w-28 bg-slate-900 border border-white/10 rounded-xl px-2.5 py-1 text-right text-xs font-bold text-amber-300"
+            />
+          </div>
+        </div>
+
+        <div className={`p-6 md:p-8 rounded-3xl border space-y-4 ${cardBg}`}>
+          <div className="flex items-center justify-between">
+            <div>
+              <h4 className="text-sm font-bold">{nextMonthInfo.label} Salary Deduction Waterfall</h4>
+              <p className={`text-xs ${subText}`}>Every rupee accounted for before your next paycheck ends</p>
+            </div>
+            <button
+              onClick={() => setActiveTab('expenses')}
+              className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold underline"
+            >
+              Inspect {baseMonth} Expenses &rarr;
+            </button>
+          </div>
+
+          <div className="space-y-2.5 text-xs">
+            <div className="p-3 rounded-xl bg-white/5 flex justify-between items-center">
+              <span>(+) {nextMonthInfo.label} Expected Salary</span>
+              <span className="font-bold text-emerald-400">+{formatMoney(salaryIncome)}</span>
+            </div>
+
+            {includeCurrentMonthCarryover && (
+              <div className="p-3 rounded-xl bg-white/5 flex justify-between items-center">
+                <span>
+                  ({analysis.carryoverAmount >= 0 ? '+' : '-'}) {baseMonth} Unspent Rollover
+                </span>
+                <span
+                  className={`font-bold ${analysis.carryoverAmount >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}
+                >
+                  {analysis.carryoverAmount >= 0 ? '+' : ''}
+                  {formatMoney(analysis.carryoverAmount)}
+                </span>
+              </div>
+            )}
+
+            <div className="p-3 rounded-xl bg-white/5 flex justify-between items-center">
+              <span>
+                (-) Projected Expenses ({excludeImpulseNextMonth ? 'Essential Only' : `Matching ${baseMonth}`})
+              </span>
+              <span className="font-bold text-rose-400">-{formatMoney(analysis.projectedHabitSpend)}</span>
+            </div>
+
+            {includeCreditCardDues && analysis.cardDuesNextMonth > 0 && (
+              <div className="p-3 rounded-xl bg-white/5 flex justify-between items-center">
+                <span>(-) Credit Card Bills Due Next Month</span>
+                <span className="font-bold text-rose-400">-{formatMoney(analysis.cardDuesNextMonth)}</span>
+              </div>
+            )}
+
+            {includeActiveEmis && analysis.activeEmisNextMonth > 0 && (
+              <div className="p-3 rounded-xl bg-white/5 flex justify-between items-center">
+                <span>(-) Active EMI Installments</span>
+                <span className="font-bold text-rose-400">-{formatMoney(analysis.activeEmisNextMonth)}</span>
+              </div>
+            )}
+
+            {analysis.biMonthlyElecDue > 0 && (
+              <div className="p-3 rounded-xl bg-amber-950/25 border border-amber-500/30 flex justify-between items-center">
+                <span className="text-amber-300">⚡ (-) Bi-Monthly Electricity Bill ({nextMonthInfo.label})</span>
+                <span className="font-bold text-amber-400">-{formatMoney(analysis.biMonthlyElecDue)}</span>
+              </div>
+            )}
+
+            {Number(extraNextMonthAdjustment) !== 0 && (
+              <div className="p-3 rounded-xl bg-white/5 flex justify-between items-center">
+                <span>(-) Custom {nextMonthInfo.label} Adjustment</span>
+                <span className="font-bold text-rose-400">-{formatMoney(extraNextMonthAdjustment)}</span>
+              </div>
+            )}
+
+            <div className="p-4 rounded-2xl bg-black/50 border border-white/10 flex justify-between items-center text-sm font-black">
+              <span>= Projected {nextMonthInfo.label} Closing Balance</span>
+              <span className={analysis.projectedNextMonthBalance >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                {formatMoney(analysis.projectedNextMonthBalance)}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className={`p-6 md:p-8 rounded-3xl border space-y-4 ${cardBg}`}>
+        <div>
+          <h4 className="text-sm font-bold">
+            Category-Wise Expense Projection ({baseMonth} &rarr; {nextMonthInfo.label})
+          </h4>
+          <p className={`text-xs ${subText}`}>
+            Shows how each category you spent on in {baseMonth} carries forward into {nextMonthInfo.label}
+          </p>
+        </div>
+
+        {analysis.categoryRows.length === 0 ? (
+          <p className={`text-xs py-6 text-center ${subText}`}>
+            No expenses logged in {baseMonth} yet. Log expenses in {baseMonth} to model {nextMonthInfo.label}.
+          </p>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-white/5">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-white/5 uppercase opacity-75">
+                <tr>
+                  <th className="py-2.5 px-4">Category</th>
+                  <th className="py-2.5 px-4 text-right">{baseMonth} Actual</th>
+                  <th className="py-2.5 px-4 text-right text-rose-300">Impulse Part</th>
+                  <th className="py-2.5 px-4 text-right text-indigo-300">{nextMonthInfo.label} Projected</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {analysis.categoryRows.map(row => (
+                  <tr key={row.category} className="hover:bg-white/5">
+                    <td className="py-2.5 px-4 font-semibold">
+                      {row.category}{' '}
+                      <span className="text-[10px] text-slate-400 font-normal">({row.count} txns)</span>
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono">{formatMoney(row.currentActual)}</td>
+                    <td className="py-2.5 px-4 text-right font-mono text-rose-400">
+                      {row.impulse > 0 ? formatMoney(row.impulse) : '—'}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-bold text-indigo-300">
+                      {formatMoney(row.projectedNext)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>
