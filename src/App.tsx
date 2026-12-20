@@ -251,6 +251,23 @@ export default function App() {
     ...snapshot
   });
 
+  // A snapshot counts as real data only if it holds actual records.
+  // Default budget items / salary alone do not count: a fresh browser
+  // must never be able to overwrite real data with an empty copy
+  // (this happened on 2026-12-20 during first sign-in).
+  const snapshotHasData = snapshot => {
+    if (!snapshot || typeof snapshot !== 'object') return false;
+    const lists = [
+      snapshot.bankAccounts, snapshot.creditCards, snapshot.goldInHand,
+      snapshot.goldInBankLoans, snapshot.transactions,
+      snapshot.investments, snapshot.goals, snapshot.emis
+    ];
+    if (lists.some(list => Array.isArray(list) && list.length > 0)) return true;
+    const epf = snapshot.epf || {};
+    return [epf.employeeShare, epf.employerShare, epf.total, epf.balance]
+      .some(value => Number(value) > 0);
+  };
+
   const markCloudSynced = (updatedAt, snapshotJson = undefined) => {
     localStorage.setItem('fp_cloud_synced_at', updatedAt);
     setCloudLastSyncedAt(updatedAt);
@@ -262,6 +279,12 @@ export default function App() {
   const pushCloudState = async userId => {
     if (!supabase || !userId) return false;
     const snapshot = snapshotRef.current;
+    if (!snapshotHasData(snapshot)) {
+      // Never upload an empty/default copy over real cloud data.
+      setCloudError('This browser has no FinPulse data yet, so nothing was uploaded. Sign in on the device with your data, or import a backup first.');
+      setCloudStatus('error');
+      return false;
+    }
     const updatedAt = new Date().toISOString();
     setCloudStatus('syncing');
     const { error } = await supabase
@@ -299,12 +322,27 @@ export default function App() {
     }
     cloudReadyRef.current = true;
     if (!data) {
+      if (!snapshotHasData(snapshotRef.current)) {
+        setCloudError('No cloud backup yet, and this browser is empty — nothing was uploaded. Sign in first on the device holding your data, or import a backup here.');
+        setCloudStatus('error');
+        return;
+      }
       await pushCloudState(user.id);
       showToast('Cloud sync on — local data backed up to your account');
       return;
     }
+    const cloudHasData = snapshotHasData(data.state);
+    const localHasData = snapshotHasData(snapshotRef.current);
+    if (!cloudHasData && localHasData) {
+      // Cloud holds an empty copy (e.g. uploaded from a fresh browser);
+      // repair it from this device instead of pulling the empty copy down.
+      await pushCloudState(user.id);
+      showToast('Cloud copy was empty — restored it from this device');
+      return;
+    }
     const localSyncedAt = localStorage.getItem('fp_cloud_synced_at') || '';
-    if (Date.parse(data.updated_at) > (Date.parse(localSyncedAt) || 0)) {
+    if (cloudHasData && (!localHasData ||
+        Date.parse(data.updated_at) > (Date.parse(localSyncedAt) || 0))) {
       applyingCloudRef.current = true;
       restoreSnapshot(data.state);
       markCloudSynced(data.updated_at);
