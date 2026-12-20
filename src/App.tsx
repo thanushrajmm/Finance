@@ -35,6 +35,7 @@ import {
   MapPin,
   Menu
 } from 'lucide-react';
+import { supabase, isCloudSyncConfigured } from './supabase';
 
 // --- DEFAULT USER FINANCIAL PROFILE ---
 const DEFAULT_SALARY_AMOUNT = 45900;
@@ -191,6 +192,202 @@ export default function App() {
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3500);
+  };
+
+  // --- Cloud sync (Supabase, optional — see CLOUD_SYNC.md) ---
+  // Local state/localStorage stays the source of truth; the cloud row is a
+  // synced copy of the same snapshot used by JSON export/import.
+  const dataSnapshot = {
+    salaryIncome,
+    goldRate22K,
+    goldRate24K,
+    bankAccounts,
+    creditCards,
+    goldInHand,
+    goldInBankLoans,
+    budgetItems,
+    transactions,
+    investments,
+    epf,
+    goals,
+    emis
+  };
+  const dataSnapshotJson = JSON.stringify(dataSnapshot);
+
+  const restoreSnapshot = importedData => {
+    if (!importedData || typeof importedData !== 'object') return;
+    if (importedData.salaryIncome !== undefined) setSalaryIncome(Number(importedData.salaryIncome));
+    if (importedData.goldRate22K !== undefined) setGoldRate22K(Number(importedData.goldRate22K));
+    if (importedData.goldRate24K !== undefined) setGoldRate24K(Number(importedData.goldRate24K));
+    if (Array.isArray(importedData.bankAccounts)) setBankAccounts(importedData.bankAccounts);
+    if (Array.isArray(importedData.creditCards)) setCreditCards(importedData.creditCards);
+    if (Array.isArray(importedData.goldInHand)) setGoldInHand(importedData.goldInHand);
+    if (Array.isArray(importedData.goldInBankLoans)) setGoldInBankLoans(importedData.goldInBankLoans);
+    if (Array.isArray(importedData.budgetItems)) setBudgetItems(importedData.budgetItems);
+    if (Array.isArray(importedData.transactions)) setTransactions(importedData.transactions);
+    if (Array.isArray(importedData.investments)) setInvestments(importedData.investments);
+    if (importedData.epf) setEpf(importedData.epf);
+    if (Array.isArray(importedData.goals)) setGoals(importedData.goals);
+    if (Array.isArray(importedData.emis)) setEmis(importedData.emis);
+  };
+
+  const [cloudUser, setCloudUser] = useState(null);
+  const [cloudStatus, setCloudStatus] = useState('idle'); // idle | syncing | synced | error
+  const [cloudError, setCloudError] = useState('');
+  const [cloudLastSyncedAt, setCloudLastSyncedAt] = useState(
+    () => localStorage.getItem('fp_cloud_synced_at') || ''
+  );
+  const snapshotRef = useRef(dataSnapshot);
+  snapshotRef.current = dataSnapshot;
+  const applyingCloudRef = useRef(false);
+  const cloudReadyRef = useRef(false);
+  const pulledForUserRef = useRef('');
+  const lastSyncedJsonRef = useRef('');
+
+  const buildCloudSnapshot = snapshot => ({
+    appName: 'FinPulse Personal Wealth Suite',
+    exportedAt: new Date().toISOString(),
+    version: '2.0',
+    ...snapshot
+  });
+
+  const markCloudSynced = (updatedAt, snapshotJson = undefined) => {
+    localStorage.setItem('fp_cloud_synced_at', updatedAt);
+    setCloudLastSyncedAt(updatedAt);
+    if (snapshotJson !== undefined) lastSyncedJsonRef.current = snapshotJson;
+    setCloudError('');
+    setCloudStatus('synced');
+  };
+
+  const pushCloudState = async userId => {
+    if (!supabase || !userId) return false;
+    const snapshot = snapshotRef.current;
+    const updatedAt = new Date().toISOString();
+    setCloudStatus('syncing');
+    const { error } = await supabase
+      .from('finpulse_state')
+      .upsert(
+        { user_id: userId, state: buildCloudSnapshot(snapshot), updated_at: updatedAt },
+        { onConflict: 'user_id' }
+      );
+    if (error) {
+      setCloudError(error.message);
+      setCloudStatus('error');
+      showToast('Cloud sync failed — your local data is safe', 'error');
+      return false;
+    }
+    markCloudSynced(updatedAt, JSON.stringify(snapshot));
+    return true;
+  };
+
+  // On sign-in / session restore: pull the cloud row. Apply it only if it is
+  // newer than the last sync on this device; if there is no row yet, push the
+  // current local snapshot up (first-login migration).
+  const pullCloudState = async user => {
+    if (!supabase || !user) return;
+    setCloudStatus('syncing');
+    const { data, error } = await supabase
+      .from('finpulse_state')
+      .select('state, updated_at')
+      .eq('user_id', user.id)
+      .maybeSingle();
+    if (error) {
+      setCloudError(error.message);
+      setCloudStatus('error');
+      showToast('Could not load cloud data — your local data is safe', 'error');
+      return;
+    }
+    cloudReadyRef.current = true;
+    if (!data) {
+      await pushCloudState(user.id);
+      showToast('Cloud sync on — local data backed up to your account');
+      return;
+    }
+    const localSyncedAt = localStorage.getItem('fp_cloud_synced_at') || '';
+    if (Date.parse(data.updated_at) > (Date.parse(localSyncedAt) || 0)) {
+      applyingCloudRef.current = true;
+      restoreSnapshot(data.state);
+      markCloudSynced(data.updated_at);
+      showToast('Synced latest data from cloud');
+      // Clear the guard shortly after the restore renders, so the debounced
+      // push effect does not echo the cloud copy straight back up.
+      setTimeout(() => { applyingCloudRef.current = false; }, 500);
+    } else if (JSON.stringify(snapshotRef.current) !== lastSyncedJsonRef.current) {
+      // Local edits made since the last sync (e.g. while offline) win.
+      await pushCloudState(user.id);
+    } else {
+      markCloudSynced(data.updated_at, JSON.stringify(snapshotRef.current));
+    }
+  };
+
+  useEffect(() => {
+    if (!supabase) return;
+    let cancelled = false;
+    const handleSession = session => {
+      if (cancelled) return;
+      const user = session?.user || null;
+      setCloudUser(user);
+      if (user && pulledForUserRef.current !== user.id) {
+        pulledForUserRef.current = user.id;
+        pullCloudState(user);
+      }
+      if (!user) {
+        pulledForUserRef.current = '';
+        cloudReadyRef.current = false;
+        setCloudStatus('idle');
+      }
+    };
+    supabase.auth.getSession().then(({ data }) => handleSession(data.session));
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'INITIAL_SESSION') {
+        handleSession(session);
+      }
+    });
+    return () => {
+      cancelled = true;
+      listener.subscription.unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Debounced push of local changes while signed in.
+  useEffect(() => {
+    if (!supabase || !cloudUser || !cloudReadyRef.current) return;
+    if (applyingCloudRef.current) {
+      lastSyncedJsonRef.current = dataSnapshotJson;
+      return;
+    }
+    if (dataSnapshotJson === lastSyncedJsonRef.current) return;
+    const timer = setTimeout(() => pushCloudState(cloudUser.id), 2000);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataSnapshotJson, cloudUser]);
+
+  const cloudSync = {
+    configured: isCloudSyncConfigured,
+    user: cloudUser,
+    status: cloudStatus,
+    error: cloudError,
+    lastSyncedAt: cloudLastSyncedAt,
+    signIn: async email => {
+      if (!supabase) throw new Error('Cloud sync is not configured');
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: { emailRedirectTo: window.location.origin }
+      });
+      if (error) throw error;
+    },
+    signOut: async () => {
+      if (!supabase) return;
+      await supabase.auth.signOut();
+      setCloudUser(null);
+      setCloudStatus('idle');
+      cloudReadyRef.current = false;
+      pulledForUserRef.current = '';
+    },
+    syncNow: async () => {
+      if (cloudUser) await pullCloudState(cloudUser);
+    }
   };
 
   const formatMoney = val => {
@@ -922,40 +1119,15 @@ export default function App() {
 
       {isSyncModalOpen && (
         <SyncBackupModal
-          dataSnapshot={{
-            salaryIncome,
-            goldRate22K,
-            goldRate24K,
-            bankAccounts,
-            creditCards,
-            goldInHand,
-            goldInBankLoans,
-            budgetItems,
-            transactions,
-            investments,
-            epf,
-            goals,
-            emis
-          }}
+          dataSnapshot={dataSnapshot}
           onClose={() => setIsSyncModalOpen(false)}
           onRestore={importedData => {
-            if (importedData.salaryIncome !== undefined) setSalaryIncome(Number(importedData.salaryIncome));
-            if (importedData.goldRate22K !== undefined) setGoldRate22K(Number(importedData.goldRate22K));
-            if (importedData.goldRate24K !== undefined) setGoldRate24K(Number(importedData.goldRate24K));
-            if (Array.isArray(importedData.bankAccounts)) setBankAccounts(importedData.bankAccounts);
-            if (Array.isArray(importedData.creditCards)) setCreditCards(importedData.creditCards);
-            if (Array.isArray(importedData.goldInHand)) setGoldInHand(importedData.goldInHand);
-            if (Array.isArray(importedData.goldInBankLoans)) setGoldInBankLoans(importedData.goldInBankLoans);
-            if (Array.isArray(importedData.budgetItems)) setBudgetItems(importedData.budgetItems);
-            if (Array.isArray(importedData.transactions)) setTransactions(importedData.transactions);
-            if (Array.isArray(importedData.investments)) setInvestments(importedData.investments);
-            if (importedData.epf) setEpf(importedData.epf);
-            if (Array.isArray(importedData.goals)) setGoals(importedData.goals);
-            if (Array.isArray(importedData.emis)) setEmis(importedData.emis);
+            restoreSnapshot(importedData);
             showToast('Backup restored successfully! All sections synchronized.');
             setIsSyncModalOpen(false);
           }}
           showToast={showToast}
+          cloudSync={cloudSync}
         />
       )}
     </div>
@@ -7567,9 +7739,38 @@ function EditInvModal({ inv, onClose, onSave }) {
   );
 }
 
-function SyncBackupModal({ dataSnapshot, onClose, onRestore, showToast }) {
+function SyncBackupModal({ dataSnapshot, onClose, onRestore, showToast, cloudSync }) {
   const [tab, setTab] = useState('export');
   const [pastedJson, setPastedJson] = useState('');
+  const [cloudEmail, setCloudEmail] = useState('');
+  const [cloudSending, setCloudSending] = useState(false);
+  const [cloudLinkSent, setCloudLinkSent] = useState(false);
+
+  const handleCloudSignIn = async () => {
+    if (!cloudEmail.trim() || !cloudSync) return;
+    setCloudSending(true);
+    try {
+      await cloudSync.signIn(cloudEmail.trim());
+      setCloudLinkSent(true);
+      showToast('Magic link sent — check your email');
+    } catch (err) {
+      showToast(err?.message || 'Could not send magic link', 'error');
+    } finally {
+      setCloudSending(false);
+    }
+  };
+
+  const cloudStatusLabel = !cloudSync?.configured
+    ? 'Not configured'
+    : !cloudSync.user
+    ? 'Signed out'
+    : cloudSync.status === 'syncing'
+    ? 'Syncing…'
+    : cloudSync.status === 'synced'
+    ? 'Synced'
+    : cloudSync.status === 'error'
+    ? 'Sync error'
+    : 'Idle';
   const fileInputRef = useRef(null);
 
   const jsonString = useMemo(() => {
@@ -7658,7 +7859,7 @@ function SyncBackupModal({ dataSnapshot, onClose, onRestore, showToast }) {
             }`}
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export Data (PC &rarr; Mobile)</span>
+            <span>Export</span>
           </button>
           <button
             onClick={() => setTab('import')}
@@ -7667,7 +7868,16 @@ function SyncBackupModal({ dataSnapshot, onClose, onRestore, showToast }) {
             }`}
           >
             <UploadCloud className="w-3.5 h-3.5" />
-            <span>Import / Restore (Sync In)</span>
+            <span>Import / Restore</span>
+          </button>
+          <button
+            onClick={() => setTab('cloud')}
+            className={`flex-1 py-2 rounded-xl font-semibold transition flex items-center justify-center gap-1.5 ${
+              tab === 'cloud' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Cloud Sync</span>
           </button>
         </div>
 
@@ -7739,6 +7949,108 @@ function SyncBackupModal({ dataSnapshot, onClose, onRestore, showToast }) {
                 Restore & Synchronize from Pasted JSON &rarr;
               </button>
             </div>
+          </div>
+        )}
+
+        {tab === 'cloud' && (
+          <div className="space-y-4">
+            {!cloudSync?.configured ? (
+              <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-2">
+                <p className="text-xs font-semibold text-white">Cloud sync is not configured yet</p>
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (see CLOUD_SYNC.md in the
+                  project), then redeploy. Until then FinPulse keeps working exactly as before:
+                  data stays in this browser, with JSON export/import above.
+                </p>
+              </div>
+            ) : cloudSync.user ? (
+              <div className="space-y-3">
+                <div className="p-4 rounded-2xl bg-black/40 border border-white/10 space-y-1.5">
+                  <p className="text-xs text-slate-400">
+                    Signed in as <span className="font-semibold text-white">{cloudSync.user.email}</span>
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    Status:{' '}
+                    <span
+                      className={`font-semibold ${
+                        cloudSync.status === 'error'
+                          ? 'text-rose-400'
+                          : cloudSync.status === 'synced'
+                          ? 'text-emerald-400'
+                          : 'text-indigo-300'
+                      }`}
+                    >
+                      {cloudStatusLabel}
+                    </span>
+                  </p>
+                  {cloudSync.lastSyncedAt && (
+                    <p className="text-[11px] text-slate-500">
+                      Last synced: {new Date(cloudSync.lastSyncedAt).toLocaleString('en-IN')}
+                    </p>
+                  )}
+                  {cloudSync.status === 'error' && cloudSync.error && (
+                    <p className="text-[11px] text-rose-400">{cloudSync.error}</p>
+                  )}
+                  <p className="text-[11px] leading-relaxed text-slate-500">
+                    Changes save to this browser first, then sync to your account automatically.
+                  </p>
+                </div>
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={() => cloudSync.syncNow()}
+                    disabled={cloudSync.status === 'syncing'}
+                    className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-semibold shadow-lg transition cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    <span>Sync Now</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => cloudSync.signOut()}
+                    className="flex-1 py-2.5 bg-white/10 hover:bg-white/15 text-white rounded-xl text-xs font-semibold border border-white/10 transition cursor-pointer"
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  Sign in with a magic link to back up FinPulse to your own Supabase account and
+                  sync across devices. On first sign-in your current local data is uploaded; on a
+                  new device the cloud copy is downloaded.
+                </p>
+                <input
+                  type="email"
+                  value={cloudEmail}
+                  onChange={e => setCloudEmail(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') handleCloudSignIn();
+                  }}
+                  placeholder="you@example.com"
+                  className="w-full bg-slate-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-indigo-500"
+                />
+                <button
+                  type="button"
+                  disabled={!cloudEmail.trim() || cloudSending}
+                  onClick={handleCloudSignIn}
+                  className={`w-full py-2.5 rounded-xl text-xs font-semibold transition ${
+                    cloudEmail.trim() && !cloudSending
+                      ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg cursor-pointer'
+                      : 'bg-white/5 text-slate-500 cursor-not-allowed'
+                  }`}
+                >
+                  {cloudSending ? 'Sending magic link…' : 'Email Me a Magic Link'}
+                </button>
+                {cloudLinkSent && (
+                  <p className="text-[11px] text-emerald-400">
+                    Magic link sent to {cloudEmail.trim()} — open it on this device to finish
+                    signing in.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
